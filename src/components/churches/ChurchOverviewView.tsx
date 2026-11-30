@@ -22,6 +22,13 @@ import {
   RefreshCw,
   Award,
   BarChart3,
+  Eye,
+  Flag,
+  CheckCircle2,
+  XCircle,
+  Trash2,
+  History,
+  Paperclip,
 } from 'lucide-react';
 import { api, ApiError } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
@@ -35,8 +42,10 @@ import {
   LoadingRows,
   Modal,
   PageHeader,
+  ReasonModal,
   Select,
   StatCard,
+  Textarea,
   statusTone,
 } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/toast';
@@ -55,8 +64,30 @@ import type {
   ChurchDetailRecord,
   GroupRecord,
   MemberProfile,
+  ModerationActionEntry,
   NigerianLocation,
+  PostRecord,
+  PostStatus,
+  ReportReason,
 } from '@/types/api';
+
+function needsPostModeration(status: PostStatus): boolean {
+  return (
+    status === 'pending_review' ||
+    status === 'needs_correction' ||
+    status === 'held_unverified'
+  );
+}
+
+const POST_STATUS_LABEL: Record<PostStatus, string> = {
+  pending_review: 'Pending',
+  approved: 'Approved',
+  rejected: 'Rejected',
+  needs_correction: 'Needs Correction',
+  held_unverified: 'Held Unverified',
+  draft: 'Draft',
+  removed: 'Removed',
+};
 
 type DetailTab = 'leadership' | 'demographics' | 'posts' | 'gallery' | 'resources' | 'groups';
 
@@ -88,9 +119,22 @@ export function ChurchOverviewView({
   const [albums, setAlbums] = useState<AlbumRecord[]>([]);
   const [members, setMembers] = useState<MemberProfile[]>([]);
   const [positions, setPositions] = useState<BranchPositionRecord[]>([]);
+  const [churchPosts, setChurchPosts] = useState<PostRecord[]>([]);
   const [locations, setLocations] = useState<NigerianLocation[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<DetailTab>('leadership');
+
+  // Post preview, flag, moderate & delete modals
+  const [previewPost, setPreviewPost] = useState<PostRecord | null>(null);
+  const [previewHistory, setPreviewHistory] = useState<ModerationActionEntry[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const [rejectTarget, setRejectTarget] = useState<PostRecord | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<PostRecord | null>(null);
+  const [deletingPost, setDeletingPost] = useState(false);
+  const [flagTarget, setFlagTarget] = useState<PostRecord | null>(null);
+  const [flagReason, setFlagReason] = useState<ReportReason>('inappropriate');
+  const [flagDetail, setFlagDetail] = useState('');
+  const [flagging, setFlagging] = useState(false);
 
   // Edit modal
   const [editOpen, setEditOpen] = useState(false);
@@ -112,13 +156,15 @@ export function ChurchOverviewView({
   const [deactivateOpen, setDeactivateOpen] = useState(false);
 
   const canReadMembers = isHqAdmin || isChurchAdmin || can('members.view');
-  const canReadPositions = !isHqAdmin && (isChurchAdmin || can('positions.assign') || can('branch.super_admin'));
+  const canReadPositions =
+    isHqAdmin || isChurchAdmin || can('positions.assign') || can('branch.super_admin');
+  const canModeratePosts = isHqAdmin || isChurchAdmin || can('branch.super_admin');
 
   const loadDetail = useCallback(async () => {
     if (!churchId) return;
     setLoading(true);
     try {
-      const [detailRes, groupsRes, albumsRes, locRes, membersRes, positionsRes] =
+      const [detailRes, groupsRes, albumsRes, locRes, membersRes, positionsRes, postsRes] =
         await Promise.all([
           api.get<ChurchDetailRecord>(`/churches/${churchId}`),
           api
@@ -141,12 +187,23 @@ export function ChurchOverviewView({
             : Promise.resolve({ data: [] as MemberProfile[] }),
           canReadPositions
             ? api
-                .get<BranchPositionRecord[]>('/branch/positions')
+                .get<BranchPositionRecord[]>(
+                  isHqAdmin ? `/branches/${churchId}/positions` : '/branch/positions',
+                )
                 .catch(() => ({ data: [] as BranchPositionRecord[] }))
             : Promise.resolve({ data: [] as BranchPositionRecord[] }),
+          canModeratePosts
+            ? api
+                .get<PostRecord[]>('/posts/admin/all', { churchId, page: 1, limit: 50 })
+                .catch(() => ({ data: [] as PostRecord[] }))
+            : Promise.resolve({ data: [] as PostRecord[] }),
         ]);
 
       setChurch(detailRes.data);
+      const adminPosts = Array.isArray(postsRes.data) ? postsRes.data : [];
+      setChurchPosts(
+        adminPosts.length > 0 ? adminPosts : detailRes.data?.recentPosts || [],
+      );
       setGroups(Array.isArray(groupsRes.data) ? groupsRes.data : []);
       setAlbums(Array.isArray(albumsRes.data) ? albumsRes.data : []);
       setMembers(
@@ -174,7 +231,96 @@ export function ChurchOverviewView({
     } finally {
       setLoading(false);
     }
-  }, [churchId, canReadMembers, canReadPositions, isHqAdmin, toast]);
+  }, [churchId, canReadMembers, canReadPositions, canModeratePosts, isHqAdmin, toast]);
+
+  const openPostPreview = async (post: PostRecord) => {
+    setPreviewPost(post);
+    setLoadingHistory(true);
+    try {
+      const res = await api.get<ModerationActionEntry[]>(
+        `/posts/${post.id}/moderation-history`,
+      );
+      setPreviewHistory(Array.isArray(res.data) ? res.data : []);
+    } catch {
+      setPreviewHistory([]);
+    } finally {
+      setLoadingHistory(false);
+    }
+  };
+
+  const handleApprovePost = async (post: PostRecord) => {
+    try {
+      await api.patch(`/posts/${post.id}/moderate`, { action: 'approve' });
+      toast.success('Post approved');
+      setChurchPosts((prev) =>
+        prev.map((p) => (p.id === post.id ? { ...p, status: 'approved' } : p)),
+      );
+      setPreviewPost(null);
+      loadDetail();
+    } catch (err) {
+      toast.error('Approval failed', err instanceof ApiError ? err.message : undefined);
+    }
+  };
+
+  const handleRejectPost = async (reason: string) => {
+    if (!rejectTarget) return;
+    const targetId = rejectTarget.id;
+    try {
+      await api.patch(`/posts/${targetId}/moderate`, {
+        action: 'reject',
+        reason,
+      });
+      toast.success(
+        'Post rejected',
+        'A rejection message with your reason has been sent to the author’s inbox.',
+      );
+      setChurchPosts((prev) =>
+        prev.map((p) => (p.id === targetId ? { ...p, status: 'rejected' } : p)),
+      );
+      setPreviewPost(null);
+      loadDetail();
+    } catch (err) {
+      toast.error('Rejection failed', err instanceof ApiError ? err.message : undefined);
+      throw err;
+    }
+  };
+
+  const handleDeletePost = async () => {
+    if (!deleteTarget) return;
+    setDeletingPost(true);
+    try {
+      await api.delete(`/posts/${deleteTarget.id}`);
+      toast.success('Post deleted');
+      setChurchPosts((prev) => prev.filter((p) => p.id !== deleteTarget.id));
+      setDeleteTarget(null);
+      setPreviewPost(null);
+    } catch (err) {
+      toast.error('Delete failed', err instanceof ApiError ? err.message : undefined);
+    } finally {
+      setDeletingPost(false);
+    }
+  };
+
+  const handleFlagPost = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!flagTarget) return;
+    setFlagging(true);
+    try {
+      await api.post('/posts/reports', {
+        subjectType: 'post',
+        subjectId: flagTarget.id,
+        reason: flagReason,
+        detail: flagDetail.trim() || undefined,
+      });
+      toast.success('Post flagged', 'A content report has been filed for review.');
+      setFlagTarget(null);
+      setFlagDetail('');
+    } catch (err) {
+      toast.error('Failed to flag post', err instanceof ApiError ? err.message : undefined);
+    } finally {
+      setFlagging(false);
+    }
+  };
 
   useEffect(() => {
     loadDetail();
@@ -589,7 +735,7 @@ export function ChurchOverviewView({
             [
               ['leadership', `Pastors & Leaders (${totalLeadershipHolders})`],
               ['demographics', `Demographics (${demographics.total})`],
-              ['posts', `Recent Posts (${church.recentPosts?.length ?? 0})`],
+              ['posts', `Recent Posts (${churchPosts.length})`],
               ['gallery', `Gallery (${church.galleryPreview?.length ?? 0} · ${albums.length} albums)`],
               ['resources', `Resources (${church.recentResources?.length ?? 0})`],
               ['groups', `Groups (${groups.length})`],
@@ -769,31 +915,91 @@ export function ChurchOverviewView({
         )}
 
         {activeTab === 'posts' && (
-          church.recentPosts?.length ? (
+          churchPosts.length ? (
             <div className="space-y-3">
-              {church.recentPosts.map((post) => (
-                <Card key={post.id} className="p-4 space-y-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-semibold text-[#16241b]">
-                      {post.author?.fullName || 'Member'}
-                    </span>
-                    <Badge tone="gold">{formatEnumLabel(post.category)}</Badge>
-                    <Badge tone="neutral">{formatEnumLabel(post.type)}</Badge>
-                    <span className="ml-auto text-[11px] text-[#56635a]">
-                      {formatDateTime(post.createdAt)}
-                    </span>
-                  </div>
-                  <p className="text-sm text-[#16241b] whitespace-pre-wrap">
-                    {post.body || '(Media post)'}
-                  </p>
-                </Card>
-              ))}
+              {churchPosts.map((post) => {
+                const pendingMod = needsPostModeration(post.status);
+                return (
+                  <Card key={post.id} className="p-4 space-y-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-semibold text-[#16241b]">
+                        {post.author?.fullName || 'Member'}
+                      </span>
+                      <Badge tone="gold">{formatEnumLabel(post.category)}</Badge>
+                      <Badge tone="neutral">{formatEnumLabel(post.type)}</Badge>
+                      <Badge tone={statusTone(post.status)}>
+                        {POST_STATUS_LABEL[post.status] || formatEnumLabel(post.status)}
+                      </Badge>
+                      <span className="ml-auto text-[11px] text-[#56635a]">
+                        {formatDateTime(post.createdAt)}
+                      </span>
+                    </div>
+
+                    <p className="text-sm text-[#16241b] whitespace-pre-wrap">
+                      {post.body || '(Media post)'}
+                    </p>
+
+                    {canModeratePosts && (
+                      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[#ece7dc] pt-2.5">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => openPostPreview(post)}
+                        >
+                          <Eye className="h-3.5 w-3.5 text-[#0a542d]" />
+                          View
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => {
+                            setFlagTarget(post);
+                            setFlagReason('inappropriate');
+                            setFlagDetail('');
+                          }}
+                        >
+                          <Flag className="h-3.5 w-3.5 text-[#a96910]" />
+                          Flag
+                        </Button>
+                        {pendingMod && (
+                          <>
+                            <Button
+                              variant="emerald"
+                              size="sm"
+                              onClick={() => handleApprovePost(post)}
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              Approve
+                            </Button>
+                            <Button
+                              variant="danger"
+                              size="sm"
+                              onClick={() => setRejectTarget(post)}
+                            >
+                              <XCircle className="h-3.5 w-3.5" />
+                              Reject
+                            </Button>
+                          </>
+                        )}
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          onClick={() => setDeleteTarget(post)}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Delete
+                        </Button>
+                      </div>
+                    )}
+                  </Card>
+                );
+              })}
             </div>
           ) : (
             <EmptyState
               icon={<FileText className="h-5 w-5" />}
-              title="No approved church posts yet"
-              description="Approved posts and official announcements for this congregation will appear here."
+              title="No church posts yet"
+              description="Posts and official announcements for this congregation will appear here."
             />
           )
         )}
@@ -1071,6 +1277,229 @@ export function ChurchOverviewView({
           </Button>
           <Button variant="danger" loading={submitting} onClick={handleDeactivate}>
             Deactivate Church
+          </Button>
+        </div>
+      </Modal>
+
+      {/* Post Preview & Moderation Modal */}
+      <Modal
+        open={Boolean(previewPost)}
+        onClose={() => setPreviewPost(null)}
+        title="Post Preview & Moderation"
+        description={
+          previewPost ? `Submitted ${formatDateTime(previewPost.createdAt)}` : undefined
+        }
+        maxWidth="max-w-2xl"
+      >
+        {previewPost && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e4dfd3] pb-3">
+              <span className="text-xs font-bold text-[#063b20]">
+                {previewPost.author?.fullName || previewPost.authorId}
+              </span>
+              <Badge tone={statusTone(previewPost.status)}>
+                {POST_STATUS_LABEL[previewPost.status] || formatEnumLabel(previewPost.status)}
+              </Badge>
+            </div>
+
+            {previewPost.body && (
+              <div className="rounded-xl border border-[#e4dfd3] bg-[#faf7f0] p-4 text-sm text-[#16241b] whitespace-pre-wrap">
+                {previewPost.body}
+              </div>
+            )}
+
+            {previewPost.media && previewPost.media.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#56635a] inline-flex items-center gap-1">
+                  <Paperclip className="h-3.5 w-3.5" />
+                  Attachments ({previewPost.media.length})
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {previewPost.media.map((m) => (
+                    <div
+                      key={m.id}
+                      className="rounded-xl border border-[#e4dfd3] bg-[#faf7f0] p-2"
+                    >
+                      {m.kind === 'image' ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={m.fileUrl}
+                          alt="Post attachment"
+                          className="h-36 w-full rounded-lg object-cover"
+                        />
+                      ) : (
+                        <a
+                          href={m.fileUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-xs font-semibold text-[#0a542d] underline"
+                        >
+                          Open {m.kind} attachment
+                        </a>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="border-t border-[#e4dfd3] pt-3 space-y-2">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#56635a] inline-flex items-center gap-1">
+                <History className="h-3.5 w-3.5" />
+                Moderation History
+              </p>
+              {loadingHistory ? (
+                <p className="text-xs text-[#56635a]">Loading history...</p>
+              ) : previewHistory.length === 0 ? (
+                <p className="text-xs text-[#869189]">No moderation actions recorded yet.</p>
+              ) : (
+                <div className="space-y-1.5">
+                  {previewHistory.map((h) => (
+                    <div
+                      key={h.id}
+                      className="flex items-center justify-between rounded-lg bg-[#faf7f0] px-3 py-1.5 text-xs"
+                    >
+                      <span>
+                        <strong>{formatEnumLabel(h.action)}</strong>
+                        {h.reason ? ` — ${h.reason}` : ''}
+                      </span>
+                      <span className="text-[#56635a]">{formatDateTime(h.createdAt)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#e4dfd3] pt-3">
+              <div className="flex gap-2">
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={() => setDeleteTarget(previewPost)}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete Post
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setFlagTarget(previewPost);
+                    setFlagReason('inappropriate');
+                    setFlagDetail('');
+                  }}
+                >
+                  <Flag className="h-3.5 w-3.5 text-[#a96910]" />
+                  Flag Post
+                </Button>
+              </div>
+              <div className="flex gap-2">
+                {needsPostModeration(previewPost.status) && (
+                  <>
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      onClick={() => setRejectTarget(previewPost)}
+                    >
+                      <XCircle className="h-3.5 w-3.5" />
+                      Reject
+                    </Button>
+                    <Button
+                      variant="emerald"
+                      size="sm"
+                      onClick={() => handleApprovePost(previewPost)}
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Approve
+                    </Button>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Flag Post Modal */}
+      <Modal
+        open={Boolean(flagTarget)}
+        onClose={() => !flagging && setFlagTarget(null)}
+        title="Flag Post"
+        description="Submit a content report for this church post."
+      >
+        <form onSubmit={handleFlagPost} className="space-y-4">
+          <div>
+            <FieldLabel required>Report Reason</FieldLabel>
+            <Select
+              aria-label="Flag Reason"
+              value={flagReason}
+              onChange={(e) => setFlagReason(e.target.value as ReportReason)}
+            >
+              <option value="inappropriate">Inappropriate Content</option>
+              <option value="spam">Spam</option>
+              <option value="misinformation">Misinformation</option>
+              <option value="minor_removal_request">Minor Removal Request</option>
+              <option value="other">Other</option>
+            </Select>
+          </div>
+          <div>
+            <FieldLabel>Details (Optional)</FieldLabel>
+            <Textarea
+              aria-label="Flag Details"
+              rows={3}
+              value={flagDetail}
+              onChange={(e) => setFlagDetail(e.target.value)}
+              placeholder="Explain why this post is being flagged..."
+            />
+          </div>
+          <div className="flex justify-end gap-2 border-t border-[#e4dfd3] pt-3">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => setFlagTarget(null)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" size="sm" loading={flagging}>
+              <Flag className="h-3.5 w-3.5" />
+              Submit Flag
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Reject Post Modal */}
+      <ReasonModal
+        open={Boolean(rejectTarget)}
+        onClose={() => setRejectTarget(null)}
+        title="Reject Post"
+        description="Provide a reason why this post is rejected. This message will be sent to the author's inbox."
+        confirmLabel="Reject & Send to Inbox"
+        confirmVariant="danger"
+        reasonLabel="Rejection Message"
+        reasonPlaceholder="Explain why this post was rejected..."
+        onConfirm={handleRejectPost}
+      />
+
+      {/* Delete Post Confirmation Modal */}
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => !deletingPost && setDeleteTarget(null)}
+        title="Delete Post"
+        description="Permanently remove this post from the church feed and records?"
+      >
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" size="sm" onClick={() => setDeleteTarget(null)}>
+            Cancel
+          </Button>
+          <Button
+            variant="danger"
+            size="sm"
+            loading={deletingPost}
+            onClick={handleDeletePost}
+          >
+            Confirm Delete
           </Button>
         </div>
       </Modal>

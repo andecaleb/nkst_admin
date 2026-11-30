@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ChurchesPage from '@/app/(admin)/churches/page';
+import { ChurchOverviewView } from '@/components/churches/ChurchOverviewView';
 import { ToastProvider } from '@/components/ui/toast';
 import { api } from '@/lib/api-client';
 import type { BranchPositionRecord, ChurchDetailRecord, MemberProfile } from '@/types/api';
@@ -163,5 +164,95 @@ describe('Integration: Churches Page Scoping (Church Admin vs HQ Admin)', () => 
     expect(await screen.findByText('Churches & Congregations')).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/Search church name/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Add Church/i })).toBeInTheDocument();
+  });
+
+  it('allows HQ Super Admin on individual church Recent Posts tab to view, flag, approve, reject, and delete posts', async () => {
+    const user = userEvent.setup();
+    mockUseAuth.mockReturnValue({
+      isHqAdmin: true,
+      isPlatformAdmin: true,
+      isChurchAdmin: false,
+      can: () => false,
+      administeredChurchIds: [],
+      scopedChurchId: undefined,
+    });
+
+    vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
+      if (path === '/churches/church-ikorodu') return { data: IKORODU_DETAIL };
+      if (path === '/branches/church-ikorodu/positions') return { data: IKORODU_POSITIONS };
+      if (path === '/members') return { data: IKORODU_MEMBERS };
+      if (path === '/posts/admin/all') {
+        return {
+          data: [
+            {
+              id: 'post-1',
+              authorId: 'm-1',
+              churchId: 'church-ikorodu',
+              type: 'text',
+              category: 'notice',
+              audience: 'church',
+              body: 'Youth fellowship starts 5pm.',
+              status: 'pending_review',
+              isOfficial: false,
+              isPinned: false,
+              createdAt: '2026-11-30T10:00:00Z',
+              author: {
+                id: 'm-1',
+                fullName: 'Terfa Tarka',
+                churchId: 'church-ikorodu',
+                isVerified: true,
+                verificationBadge: 'Verified',
+                profileVisibility: 'public',
+              },
+            },
+          ],
+        };
+      }
+      return { data: [] };
+    });
+
+    const postSpy = vi.spyOn(api, 'post').mockResolvedValueOnce({ data: { id: 'rep-1' } });
+    const patchSpy = vi.spyOn(api, 'patch').mockResolvedValue({ data: {} });
+    const deleteSpy = vi.spyOn(api, 'delete').mockResolvedValueOnce({ data: {} });
+
+    render(
+      <ToastProvider>
+        <ChurchOverviewView churchId="church-ikorodu" />
+      </ToastProvider>,
+    );
+
+    expect(await screen.findByText('NKST Church Ikorodu')).toBeInTheDocument();
+    // Super Admin sees church leadership too
+    expect(screen.getByText('Senior Pastor')).toBeInTheDocument();
+
+    // Switch to Recent Posts tab
+    await user.click(screen.getByRole('button', { name: /Recent Posts \(1\)/i }));
+    expect(await screen.findByText('Youth fellowship starts 5pm.')).toBeInTheDocument();
+
+    // Flag post
+    await user.click(screen.getByRole('button', { name: /^Flag$/i }));
+    expect(await screen.findByText('Flag Post')).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Flag Details'), 'Needs HQ review.');
+    await user.click(screen.getByRole('button', { name: /Submit Flag/i }));
+    expect(postSpy).toHaveBeenCalledWith('/posts/reports', {
+      subjectType: 'post',
+      subjectId: 'post-1',
+      reason: 'inappropriate',
+      detail: 'Needs HQ review.',
+    });
+
+    // View post modal
+    await user.click(screen.getByRole('button', { name: /^View$/i }));
+    expect(await screen.findByText('Post Preview & Moderation')).toBeInTheDocument();
+
+    // Approve post from modal
+    const approveButtons = screen.getAllByRole('button', { name: /^Approve$/i });
+    await user.click(approveButtons[approveButtons.length - 1]);
+    expect(patchSpy).toHaveBeenCalledWith('/posts/post-1/moderate', { action: 'approve' });
+
+    // Delete post
+    await user.click(screen.getByRole('button', { name: /^Delete$/i }));
+    await user.click(screen.getByRole('button', { name: /Confirm Delete/i }));
+    expect(deleteSpy).toHaveBeenCalledWith('/posts/post-1');
   });
 });
