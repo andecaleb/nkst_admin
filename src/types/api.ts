@@ -164,6 +164,8 @@ export type PositionPermissionKey =
   | 'members.edit'
   | 'members.verify'
   | 'positions.assign'
+  | 'jobs.review'
+  | 'jobs.manage'
   | 'branch.super_admin';
 
 export interface MyBranchPermissionsResponse {
@@ -313,6 +315,9 @@ export interface MemberProfile {
   roles?: string[];
   suspensionReason?: string | null;
   socialLinks?: MemberSocialLink[];
+  employmentStatus?: EmploymentStatus | null;
+  industries?: IndustrySummary[];
+  skills?: MemberSkillRecord[];
 }
 
 export interface MemberCard {
@@ -718,3 +723,104 @@ export const RESOURCE_CATEGORY_LABELS: Record<ResourceCategory, string> = {
   forms_and_templates: 'Forms & Templates',
   other: 'Other',
 };
+
+// ============================================================================
+// Classifications (Industries & Skills) and Jobs & Vacancies
+// ============================================================================
+
+export type EmploymentStatus = 'EMPLOYED' | 'UNEMPLOYED' | 'SEEKING_EMPLOYMENT';
+export type SkillCategory = 'PROFESSIONAL' | 'VOCATIONAL';
+export type SkillExperienceLevel = 'BEGINNER' | 'INTERMEDIATE' | 'EXPERT';
+
+export type JobListingType = 'MEMBER_POSTING' | 'ADMIN_VACANCY';
+export type JobListingStatus =
+  | 'PENDING_REVIEW'
+  | 'NEEDS_INFORMATION'
+  | 'APPROVED'
+  | 'PUBLISHED'
+  | 'REJECTED'
+  | 'EXPIRED'
+  | 'ARCHIVED';
+export type JobAudience = 'CHURCH_ONLY' | 'ENTIRE_NKST';
+export type EmploymentType =
+  | 'FULL_TIME'
+  | 'PART_TIME'
+  | 'CONTRACT'
+  | 'INTERNSHIP'
+  | 'TEMPORARY'
+  | 'VOLUNTEER';
+
+export interface IndustrySummary {
+  id: string;
+  name: string;
+  isActive?: boolean;
+}
+
+export interface IndustryRecord {
+  id: string;
+  name: string;
+  description?: string | null;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SkillRecord {
+  id: string;
+  name: string;
+  category: SkillCategory;
+  description?: string | null;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MemberSkillRecord {
+  id?: string;
+  skillId: string;
+  name?: string;
+  category?: SkillCategory;
+  experienceLevel?: SkillExperienceLevel | null;
+  yearsOfExperience?: number | null;
+  certifications?: string | null;
+  description?: string | null;
+}
+
+export interface JobListingRecord {
+  id: string;
+  listingType: JobListingType;
+  status: JobListingStatus;
+  audience: JobAudience;
+  churchId?: string | null;
+  church?: ChurchSummary | null;
+  title: string;
+  organization: string;
+  industryId: string;
+  industry?: IndustrySummary | null;
+  description: string;
+  qualifications: string;
+  employmentType: EmploymentType;
+  location: string;
+  applicationInstructions: string;
+  deadline: string;
+  daysRemaining: number;
+  deadlineLabel: string;
+  isExpired: boolean;
+  isClosingToday: boolean;
+  contactName: string;
+  contactPosition: string;
+  contactOrganization: string;
+  contactPhone: string;
+  contactEmail: string;
+  submittedById?: string | null;
+  submittedBy?: { id: string; fullName: string; churchId?: string; email?: string } | null;
+  reviewedBy?: { id: string; fullName: string } | null;
+  publishedBy?: { id: string; fullName: string } | null;
+  reviewNotes?: string | null;
+  reviewedAt?: string | null;
+  publishedAt?: string | null;
+  archivedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  requiredSkills: Array<{ id: string; name: string; category: SkillCategory }>;
+}

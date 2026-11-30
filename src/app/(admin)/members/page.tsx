@@ -44,11 +44,14 @@ import { useToast } from '@/components/ui/toast';
 import { formatDate, formatDateTime, formatEnumLabel, isValidUuid } from '@/lib/format';
 import type {
   ChurchRecord,
+  EmploymentStatus,
+  IndustryRecord,
   MemberProfile,
   MemberRoleAssignment,
   PaginationMeta,
   PermissionDefinition,
   RoleDefinition,
+  SkillRecord,
   VerificationRequestRecord,
   VerificationState,
 } from '@/types/api';
@@ -124,6 +127,7 @@ export default function MembersRbacPage() {
   const [editLga, setEditLga] = useState('');
   const [editLocation, setEditLocation] = useState('');
   const [editPhotoUrl, setEditPhotoUrl] = useState('');
+  const [editEmploymentStatus, setEditEmploymentStatus] = useState<EmploymentStatus | ''>('');
   const [savingEdit, setSavingEdit] = useState(false);
 
   // Unverify modal
@@ -145,6 +149,9 @@ export default function MembersRbacPage() {
   const [churchFilter, setChurchFilter] = useState('');
   const [positionFilter, setPositionFilter] = useState('');
   const [stateFilter, setStateFilter] = useState<VerificationState | ''>('');
+  const [employmentFilter, setEmploymentFilter] = useState<EmploymentStatus | ''>('');
+  const [industryFilter, setIndustryFilter] = useState('');
+  const [skillFilter, setSkillFilter] = useState('');
   const [uuidLookup, setUuidLookup] = useState('');
 
   // Inspected Member modal
@@ -167,6 +174,8 @@ export default function MembersRbacPage() {
   const [rolesList, setRolesList] = useState<RoleDefinition[]>([]);
   const [permissionsList, setPermissionsList] = useState<PermissionDefinition[]>([]);
   const [churches, setChurches] = useState<ChurchRecord[]>([]);
+  const [industries, setIndustries] = useState<IndustryRecord[]>([]);
+  const [skills, setSkills] = useState<SkillRecord[]>([]);
   const [loadingMatrix, setLoadingMatrix] = useState(true);
 
   const loadData = useCallback(async () => {
@@ -179,11 +188,16 @@ export default function MembersRbacPage() {
     setLoadingMatrix(true);
 
     try {
-      const [rolesRes, permsRes, churchesRes] = await Promise.all([
+      const [rolesRes, permsRes, churchesRes, indRes, skillRes] = await Promise.all([
         api.get<RoleDefinition[]>('/roles'),
         api.get<PermissionDefinition[]>('/roles/permissions'),
         api.get<ChurchRecord[]>('/churches', { page: 1, limit: 100 }),
+        api.get<IndustryRecord[]>('/classifications/industries').catch(() => ({ data: [] as IndustryRecord[] })),
+        api.get<SkillRecord[]>('/classifications/skills').catch(() => ({ data: [] as SkillRecord[] })),
       ]);
+
+      setIndustries(Array.isArray(indRes.data) ? indRes.data : []);
+      setSkills(Array.isArray(skillRes.data) ? skillRes.data : []);
 
       const rawChurchesList = Array.isArray(churchesRes.data) ? churchesRes.data : [];
       const churchesList = isPlatformAdmin
@@ -209,6 +223,9 @@ export default function MembersRbacPage() {
           search: search.trim() || undefined,
           churchId: effectiveChurchId,
           verificationState: stateFilter || undefined,
+          employmentStatus: employmentFilter || undefined,
+          industryId: industryFilter || undefined,
+          skillId: skillFilter || undefined,
           page,
           limit: 25,
         });
@@ -338,6 +355,9 @@ export default function MembersRbacPage() {
     search,
     churchFilter,
     stateFilter,
+    employmentFilter,
+    industryFilter,
+    skillFilter,
     page,
     currentMember,
     isPlatformAdmin,
@@ -551,6 +571,7 @@ export default function MembersRbacPage() {
     setEditLga(p.lga || '');
     setEditLocation(p.residentialLocation || '');
     setEditPhotoUrl(p.photoUrl || '');
+    setEditEmploymentStatus(p.employmentStatus || '');
     setEditOpen(true);
   };
 
@@ -568,6 +589,7 @@ export default function MembersRbacPage() {
         lga: editLga.trim() || undefined,
         residentialLocation: editLocation.trim() || undefined,
         photoUrl: editPhotoUrl.trim() || undefined,
+        employmentStatus: editEmploymentStatus || undefined,
       });
       toast.success('Member profile updated');
       setEditOpen(false);
@@ -718,6 +740,49 @@ export default function MembersRbacPage() {
                 <option value="registered">Registered</option>
                 <option value="rejected">Rejected</option>
                 <option value="suspended">Suspended</option>
+              </Select>
+              <Select
+                aria-label="Filter by employment status"
+                value={employmentFilter}
+                onChange={(e) => {
+                  setEmploymentFilter(e.target.value as EmploymentStatus | '');
+                  setPage(1);
+                }}
+              >
+                <option value="">All Employment Statuses</option>
+                <option value="EMPLOYED">Employed</option>
+                <option value="UNEMPLOYED">Unemployed</option>
+                <option value="SEEKING_EMPLOYMENT">Seeking Employment</option>
+              </Select>
+              <Select
+                aria-label="Filter by industry"
+                value={industryFilter}
+                onChange={(e) => {
+                  setIndustryFilter(e.target.value);
+                  setPage(1);
+                }}
+              >
+                <option value="">All Industries</option>
+                {industries.map((ind) => (
+                  <option key={ind.id} value={ind.id}>
+                    {ind.name}
+                  </option>
+                ))}
+              </Select>
+              <Select
+                aria-label="Filter by skill"
+                value={skillFilter}
+                onChange={(e) => {
+                  setSkillFilter(e.target.value);
+                  setPage(1);
+                }}
+              >
+                <option value="">All Skills</option>
+                {skills.map((sk) => (
+                  <option key={sk.id} value={sk.id}>
+                    {sk.name} ({sk.category === 'PROFESSIONAL' ? 'Pro' : 'Voc'})
+                  </option>
+                ))}
               </Select>
             </div>
 
@@ -1019,6 +1084,48 @@ export default function MembersRbacPage() {
               </div>
             </div>
 
+            {/* Professional & Vocational Profile */}
+            <div className="border-t border-[#e4dfd3] pt-4 space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#063b20]">
+                  Employment &amp; Skills Directory
+                </h3>
+                <Badge tone={statusTone(inspected.profile.employmentStatus || undefined)}>
+                  {inspected.profile.employmentStatus
+                    ? formatEnumLabel(inspected.profile.employmentStatus)
+                    : 'Employment Not Set'}
+                </Badge>
+              </div>
+              {inspected.profile.industries && inspected.profile.industries.length > 0 && (
+                <div>
+                  <p className="text-[#56635a] mb-1">Industries</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {inspected.profile.industries.map((ind) => (
+                      <Badge key={ind.id} tone="neutral">
+                        {ind.name}
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {inspected.profile.skills && inspected.profile.skills.length > 0 && (
+                <div>
+                  <p className="text-[#56635a] mb-1">Professional &amp; Vocational Skills</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {inspected.profile.skills.map((sk) => (
+                      <Badge
+                        key={sk.skillId}
+                        tone={sk.category === 'PROFESSIONAL' ? 'gold' : 'emerald'}
+                      >
+                        {sk.name}
+                        {sk.experienceLevel ? ` · ${formatEnumLabel(sk.experienceLevel)}` : ''}
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
             {/* RBAC Roles Section */}
             <div className="border-t border-[#e4dfd3] pt-4 space-y-3">
               <div className="flex items-center justify-between">
@@ -1135,6 +1242,19 @@ export default function MembersRbacPage() {
               onChange={(e) => setEditPhotoUrl(e.target.value)}
               placeholder="https://..."
             />
+          </div>
+          <div>
+            <FieldLabel>Employment Status</FieldLabel>
+            <Select
+              aria-label="Employment Status"
+              value={editEmploymentStatus}
+              onChange={(e) => setEditEmploymentStatus(e.target.value as EmploymentStatus | '')}
+            >
+              <option value="">Not Specified</option>
+              <option value="EMPLOYED">Employed</option>
+              <option value="UNEMPLOYED">Unemployed</option>
+              <option value="SEEKING_EMPLOYMENT">Seeking Employment</option>
+            </Select>
           </div>
           <div className="flex justify-end gap-2.5 pt-2">
             <Button type="button" variant="ghost" onClick={() => setEditOpen(false)}>

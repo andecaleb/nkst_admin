@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -25,9 +25,13 @@ import {
   AlertTriangle,
   ShieldAlert,
   ChevronRight,
+  ChevronDown,
   Award,
   UserCheck,
   KeyRound,
+  Briefcase,
+  Tags,
+  UserCog,
 } from 'lucide-react';
 import { useAuth, type AuthContextValue } from '@/lib/auth-context';
 import { api } from '@/lib/api-client';
@@ -45,12 +49,16 @@ export interface NavItem {
 
 export interface NavGroup {
   title: string;
+  collapsible?: boolean;
   items: NavItem[];
 }
+
+const SIDEBAR_STORAGE_KEY = 'nkst_sidebar_expanded_groups';
 
 export const NAV_GROUPS: NavGroup[] = [
   {
     title: 'Overview',
+    collapsible: false,
     items: [
       {
         label: 'Dashboard',
@@ -67,7 +75,8 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    title: 'Positions & Governance',
+    title: 'Governance',
+    collapsible: true,
     items: [
       {
         label: 'HQ Positions',
@@ -91,7 +100,8 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    title: 'Moderation Center',
+    title: 'Community Content',
+    collapsible: true,
     items: [
       {
         label: 'All Posts',
@@ -120,7 +130,8 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    title: 'Directory & Community',
+    title: 'Community',
+    collapsible: true,
     items: [
       {
         label: 'Churches',
@@ -150,7 +161,25 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     title: 'Operations',
+    collapsible: true,
     items: [
+      {
+        label: 'Jobs & Vacancies',
+        href: '/jobs',
+        icon: Briefcase,
+        visible: (a) =>
+          a.isHqAdmin ||
+          a.isChurchAdmin ||
+          a.can('jobs.review') ||
+          a.can('jobs.manage') ||
+          a.can('branch.super_admin'),
+      },
+      {
+        label: 'Industries & Skills',
+        href: '/classifications',
+        icon: Tags,
+        visible: (a) => a.isHqAdmin,
+      },
       {
         label: 'Marketplace',
         href: '/marketplace',
@@ -212,6 +241,61 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const [sessionsOpen, setSessionsOpen] = useState(false);
   const [sessions, setSessions] = useState<SessionRecord[]>([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const accountMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(() => {
+    const defaults: Record<string, boolean> = {
+      Governance: true,
+      'Community Content': true,
+      Community: true,
+      Operations: true,
+    };
+    if (typeof window === 'undefined') return defaults;
+    try {
+      const saved = window.localStorage.getItem(SIDEBAR_STORAGE_KEY);
+      if (saved) {
+        return { ...defaults, ...JSON.parse(saved) };
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return defaults;
+  });
+
+  const toggleGroup = (title: string) => {
+    setExpandedGroups((prev) => {
+      const next = { ...prev, [title]: !(prev[title] ?? true) };
+      try {
+        window.localStorage.setItem(SIDEBAR_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        accountMenuRef.current &&
+        !accountMenuRef.current.contains(event.target as Node)
+      ) {
+        setAccountMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setAccountMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
 
   useEffect(() => {
     if (!loading && !isAuthenticated) {
@@ -327,78 +411,67 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         </button>
       </div>
 
-      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5" aria-label="Admin Navigation">
-        {visibleGroups.map((group) => (
-          <div key={group.title}>
-            <p className="mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#f5c76b]/80">
-              {group.title}
-            </p>
-            <ul className="space-y-1">
-              {group.items.map((item) => {
-                const active =
-                  item.href === '/' || item.href === '/members'
-                    ? pathname === item.href
-                    : pathname === item.href || pathname.startsWith(`${item.href}/`);
-                const Icon = item.icon;
-                return (
-                  <li key={item.href}>
-                    <Link
-                      href={item.href}
-                      className={`group flex items-center justify-between rounded-lg px-3 py-2 text-sm transition-colors ${
-                        active
-                          ? 'bg-[#faf7f0] text-[#063b20] font-semibold shadow-xs border-l-3 border-[#d48a1f]'
-                          : 'text-[#e3ece5] hover:bg-white/10 hover:text-white'
-                      }`}
-                    >
-                      <span className="flex items-center gap-2.5 truncate">
-                        <Icon
-                          className={`h-4 w-4 shrink-0 ${
-                            active ? 'text-[#0a542d]' : 'text-[#a8c9b5] group-hover:text-[#f5c76b]'
-                          }`}
-                        />
-                        <span className="truncate">{item.label}</span>
-                      </span>
-                      {active && <ChevronRight className="h-3.5 w-3.5 text-[#d48a1f]" />}
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ))}
-      </nav>
+      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-4" aria-label="Admin Navigation">
+        {visibleGroups.map((group) => {
+          const isCollapsible = Boolean(group.collapsible);
+          const isExpanded = isCollapsible ? (expandedGroups[group.title] ?? true) : true;
+          return (
+            <div key={group.title}>
+              {isCollapsible ? (
+                <button
+                  type="button"
+                  onClick={() => toggleGroup(group.title)}
+                  aria-expanded={isExpanded}
+                  className="mb-1.5 flex w-full items-center justify-between rounded-md px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#f5c76b]/90 hover:bg-white/5 hover:text-[#f5c76b] cursor-pointer"
+                >
+                  <span>{group.title}</span>
+                  <span className="font-mono text-[11px] font-bold text-[#f5c76b]">
+                    {isExpanded ? '[-]' : '[+]'}
+                  </span>
+                </button>
+              ) : (
+                <p className="mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#f5c76b]/80">
+                  {group.title}
+                </p>
+              )}
 
-      <div className="border-t border-white/10 p-3.5">
-        <div className="rounded-xl bg-[#042b17] border border-[#d48a1f]/25 p-3">
-          <div className="flex items-center justify-between gap-2">
-            <p className="truncate text-xs font-semibold text-white">{member?.fullName}</p>
-            <span className="rounded-full bg-[#d48a1f]/20 border border-[#f5c76b]/40 px-2 py-0.5 text-[10px] font-semibold text-[#f5c76b] whitespace-nowrap">
-              {primaryBadge}
-            </span>
-          </div>
-          <p className="mt-1 truncate text-[11px] text-[#a8c9b5]">
-            {member?.church?.name || member?.email}
-          </p>
-          <div className="mt-3 flex items-center gap-2">
-            <button
-              type="button"
-              onClick={openSessionsModal}
-              className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/8 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-white/15 cursor-pointer"
-            >
-              <MonitorSmartphone className="h-3.5 w-3.5" />
-              Sessions
-            </button>
-            <button
-              type="button"
-              onClick={handleSignOut}
-              className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#d48a1f] px-2.5 py-1.5 text-[11px] font-semibold text-[#062414] hover:bg-[#e5a435] cursor-pointer"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              Sign Out
-            </button>
-          </div>
-        </div>
-      </div>
+              {isExpanded && (
+                <ul className="space-y-1">
+                  {group.items.map((item) => {
+                    const active =
+                      item.href === '/' || item.href === '/members'
+                        ? pathname === item.href
+                        : pathname === item.href || pathname.startsWith(`${item.href}/`);
+                    const Icon = item.icon;
+                    return (
+                      <li key={item.href}>
+                        <Link
+                          href={item.href}
+                          className={`group flex items-center justify-between rounded-lg px-3 py-2 text-sm transition-colors ${
+                            active
+                              ? 'bg-[#faf7f0] text-[#063b20] font-semibold shadow-xs border-l-3 border-[#d48a1f]'
+                              : 'text-[#e3ece5] hover:bg-white/10 hover:text-white'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2.5 truncate">
+                            <Icon
+                              className={`h-4 w-4 shrink-0 ${
+                                active ? 'text-[#0a542d]' : 'text-[#a8c9b5] group-hover:text-[#f5c76b]'
+                              }`}
+                            />
+                            <span className="truncate">{item.label}</span>
+                          </span>
+                          {active && <ChevronRight className="h-3.5 w-3.5 text-[#d48a1f]" />}
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          );
+        })}
+      </nav>
     </div>
   );
 
@@ -438,7 +511,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-3">
             {roles.map((role) => (
               <Badge key={role} tone="gold" className="hidden md:inline-flex">
                 {role}
@@ -449,6 +522,131 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                 branch.super_admin
               </Badge>
             )}
+
+            {/* Top-Right User Account Dropdown Menu */}
+            <div className="relative" ref={accountMenuRef}>
+              <button
+                type="button"
+                onClick={() => setAccountMenuOpen((o) => !o)}
+                aria-expanded={accountMenuOpen}
+                aria-haspopup="menu"
+                aria-label="User account menu"
+                className="flex items-center gap-2.5 rounded-full border border-[#dad3c4] bg-[#faf7f0] py-1 pl-1.5 pr-3 text-left transition-colors hover:border-[#d48a1f] hover:bg-[#f4efe4] cursor-pointer"
+              >
+                {member?.photoUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={member.photoUrl}
+                    alt={member.fullName || 'User avatar'}
+                    className="h-7 w-7 rounded-full object-cover ring-1 ring-[#d48a1f]/50"
+                  />
+                ) : (
+                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#0a542d] text-[11px] font-bold text-white ring-1 ring-[#d48a1f]/50">
+                    {(member?.fullName || 'NA')
+                      .split(' ')
+                      .map((p) => p[0])
+                      .filter(Boolean)
+                      .slice(0, 2)
+                      .join('')
+                      .toUpperCase()}
+                  </span>
+                )}
+                <div className="hidden sm:block max-w-[140px]">
+                  <p className="truncate text-xs font-semibold text-[#16241b] leading-tight">
+                    {member?.fullName || 'Administrator'}
+                  </p>
+                  <p className="truncate text-[10px] font-medium text-[#9b5f0d] leading-tight">
+                    {primaryBadge}
+                  </p>
+                </div>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-[#56635a] transition-transform ${
+                    accountMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {accountMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 mt-2 w-72 rounded-xl border border-[#e4dfd3] bg-white shadow-xl z-50 overflow-hidden"
+                >
+                  <div className="bg-[#063b20] px-4 py-3.5 text-white">
+                    <div className="flex items-center gap-3">
+                      {member?.photoUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={member.photoUrl}
+                          alt={member.fullName || 'User avatar'}
+                          className="h-10 w-10 rounded-full object-cover ring-2 ring-[#d48a1f]"
+                        />
+                      ) : (
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#0a542d] text-xs font-bold text-white ring-2 ring-[#d48a1f]">
+                          {(member?.fullName || 'NA')
+                            .split(' ')
+                            .map((p) => p[0])
+                            .filter(Boolean)
+                            .slice(0, 2)
+                            .join('')
+                            .toUpperCase()}
+                        </span>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-bold text-white">
+                          {member?.fullName}
+                        </p>
+                        <p className="truncate text-[11px] text-[#f5c76b] font-semibold">
+                          {primaryBadge}
+                        </p>
+                        <p className="truncate text-[11px] text-[#a8c9b5]">
+                          {member?.church?.name || member?.email}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="p-2 space-y-1">
+                    <Link
+                      href="/profile"
+                      role="menuitem"
+                      onClick={() => setAccountMenuOpen(false)}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#16241b] hover:bg-[#faf7f0] cursor-pointer"
+                    >
+                      <UserCog className="h-4 w-4 text-[#0a542d]" />
+                      Profile Settings &amp; Skills
+                    </Link>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        openSessionsModal();
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#16241b] hover:bg-[#faf7f0] cursor-pointer"
+                    >
+                      <MonitorSmartphone className="h-4 w-4 text-[#0a542d]" />
+                      Active Device Sessions
+                    </button>
+
+                    <div className="my-1 border-t border-[#e4dfd3]" />
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        handleSignOut();
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold text-[#9c261d] hover:bg-[#fdeceb] cursor-pointer"
+                    >
+                      <LogOut className="h-4 w-4" />
+                      Sign Out
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 
