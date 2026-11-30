@@ -17,6 +17,8 @@ import {
   ChevronRight,
   Building2,
   EyeOff,
+  Plus,
+  Send,
 } from 'lucide-react';
 import { api, ApiError } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
@@ -25,18 +27,22 @@ import {
   Button,
   Card,
   EmptyState,
+  FieldLabel,
   Input,
   LoadingRows,
   Modal,
   PageHeader,
   ReasonModal,
   Select,
+  Textarea,
   statusTone,
 } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/toast';
 import { formatDate, formatDateTime, formatEnumLabel } from '@/lib/format';
 import type {
+  Audience,
   ChurchRecord,
+  GroupRecord,
   MemberProfile,
   MemberRoleAssignment,
   ModerationActionEntry,
@@ -80,6 +86,7 @@ export default function AllPostsPage() {
 
   const [posts, setPosts] = useState<PostRecord[]>([]);
   const [churches, setChurches] = useState<ChurchRecord[]>([]);
+  const [groups, setGroups] = useState<GroupRecord[]>([]);
   const [meta, setMeta] = useState<Partial<PaginationMeta>>({
     page: 1,
     limit: 20,
@@ -93,8 +100,23 @@ export default function AllPostsPage() {
   const [statusFilter, setStatusFilter] = useState<PostStatus | ''>('');
   const [category, setCategory] = useState<PostCategory | ''>('');
   const [type, setType] = useState<PostType | ''>('');
+  const [audienceFilter, setAudienceFilter] = useState<Audience | ''>('');
+  const [groupFilter, setGroupFilter] = useState('');
   const [churchFilter, setChurchFilter] = useState('');
   const [loading, setLoading] = useState(true);
+
+  // Create / Publish Post Modal
+  const [createOpen, setCreateOpen] = useState(false);
+  const [publishMode, setPublishMode] = useState<'official' | 'member'>('official');
+  const [newCategory, setNewCategory] = useState<PostCategory>('announcement');
+  const [newTarget, setNewTarget] = useState<
+    'church' | 'general' | 'pastors' | 'leaders' | 'members' | 'group'
+  >('church');
+  const [newGroupId, setNewGroupId] = useState('');
+  const [newBody, setNewBody] = useState('');
+  const [newPinned, setNewPinned] = useState(false);
+  const [newPinDays, setNewPinDays] = useState('7');
+  const [creating, setCreating] = useState(false);
 
   // Modals
   const [previewPost, setPreviewPost] = useState<PostRecord | null>(null);
@@ -122,6 +144,19 @@ export default function AllPostsPage() {
     }
   }, [isHqAdmin]);
 
+  const loadGroups = useCallback(async () => {
+    try {
+      const res = await api.get<GroupRecord[]>('/groups', {
+        churchId: isHqAdmin ? churchFilter || undefined : scopedChurchId,
+        page: 1,
+        limit: 100,
+      });
+      setGroups(Array.isArray(res.data) ? res.data : []);
+    } catch {
+      // Non-blocking
+    }
+  }, [isHqAdmin, churchFilter, scopedChurchId]);
+
   const loadPosts = useCallback(async () => {
     setLoading(true);
     try {
@@ -131,6 +166,8 @@ export default function AllPostsPage() {
           status: statusFilter || undefined,
           category: category || undefined,
           type: type || undefined,
+          audience: audienceFilter || undefined,
+          groupId: groupFilter || undefined,
           churchId: isHqAdmin ? churchFilter || undefined : scopedChurchId,
           page,
           limit: 20,
@@ -196,6 +233,8 @@ export default function AllPostsPage() {
     statusFilter,
     category,
     type,
+    audienceFilter,
+    groupFilter,
     churchFilter,
     page,
     isHqAdmin,
@@ -210,8 +249,73 @@ export default function AllPostsPage() {
   }, [loadChurches]);
 
   useEffect(() => {
+    loadGroups();
+  }, [loadGroups]);
+
+  useEffect(() => {
     loadPosts();
   }, [loadPosts]);
+
+  const handleCreatePost = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newBody.trim()) {
+      toast.error('Post content is required');
+      return;
+    }
+    if (newTarget === 'group' && !newGroupId) {
+      toast.error('Please select a target group');
+      return;
+    }
+
+    const audience: Audience =
+      newTarget === 'group' ? 'group' : newTarget === 'general' ? 'general' : 'church';
+    const targetChurchId = isHqAdmin
+      ? churchFilter || scopedChurchId || administeredChurchIds[0]
+      : scopedChurchId || administeredChurchIds[0];
+
+    setCreating(true);
+    try {
+      if (publishMode === 'official') {
+        const targetRole =
+          newTarget === 'pastors' || newTarget === 'leaders' || newTarget === 'members'
+            ? newTarget
+            : 'all';
+        await api.post('/communication/announcements', {
+          type: 'text',
+          category: newCategory,
+          audience,
+          audienceChurchId: audience === 'church' ? targetChurchId : undefined,
+          audienceGroupId: audience === 'group' ? newGroupId : undefined,
+          targetRole,
+          body: newBody.trim(),
+          isPinned: newPinned,
+          pinDays: newPinned ? Number(newPinDays) || 7 : undefined,
+        });
+        toast.success('Official post published', 'Your post is now live for the selected audience.');
+      } else {
+        await api.post('/posts', {
+          type: 'text',
+          category: newCategory,
+          audience,
+          audienceGroupId: audience === 'group' ? newGroupId : undefined,
+          body: newBody.trim(),
+        });
+        toast.success('Post submitted', 'Your member post has been submitted.');
+      }
+
+      setCreateOpen(false);
+      setNewBody('');
+      setNewPinned(false);
+      await loadPosts();
+    } catch (err) {
+      toast.error(
+        'Failed to publish post',
+        err instanceof ApiError ? err.message : undefined,
+      );
+    } finally {
+      setCreating(false);
+    }
+  };
 
   const openAuthorModal = async (authorId: string) => {
     setAuthorModalOpen(true);
@@ -326,16 +430,22 @@ export default function AllPostsPage() {
         }
         badge={<Badge tone="gold">{meta.total ?? posts.length} Posts</Badge>}
         actions={
-          <Button variant="secondary" size="sm" onClick={loadPosts} loading={loading}>
-            <RefreshCw className="h-3.5 w-3.5" />
-            Refresh
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button variant="secondary" size="sm" onClick={loadPosts} loading={loading}>
+              <RefreshCw className="h-3.5 w-3.5" />
+              Refresh
+            </Button>
+            <Button variant="primary" size="sm" onClick={() => setCreateOpen(true)}>
+              <Plus className="h-3.5 w-3.5" />
+              Add New
+            </Button>
+          </div>
         }
       />
 
       {/* Top Filters */}
       <Card className="p-4">
-        <div className={`grid gap-3 sm:grid-cols-2 ${isHqAdmin ? 'lg:grid-cols-5' : 'lg:grid-cols-4'}`}>
+        <div className={`grid gap-3 sm:grid-cols-2 ${isHqAdmin ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}>
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[#6c7870]" />
             <Input
@@ -350,6 +460,7 @@ export default function AllPostsPage() {
           </div>
 
           <Select
+            aria-label="Filter by review status"
             value={statusFilter}
             onChange={(e) => {
               setStatusFilter(e.target.value as PostStatus | '');
@@ -365,6 +476,7 @@ export default function AllPostsPage() {
           </Select>
 
           <Select
+            aria-label="Filter by post type"
             value={type}
             onChange={(e) => {
               setType(e.target.value as PostType | '');
@@ -379,6 +491,7 @@ export default function AllPostsPage() {
           </Select>
 
           <Select
+            aria-label="Filter by category"
             value={category}
             onChange={(e) => {
               setCategory(e.target.value as PostCategory | '');
@@ -394,8 +507,39 @@ export default function AllPostsPage() {
             <option value="announcement">Announcement</option>
           </Select>
 
+          <Select
+            aria-label="Filter by audience"
+            value={audienceFilter}
+            onChange={(e) => {
+              setAudienceFilter(e.target.value as Audience | '');
+              setPage(1);
+            }}
+          >
+            <option value="">All Audiences</option>
+            <option value="church">Entire Church</option>
+            <option value="general">All Churches (HQ)</option>
+            <option value="group">Church Groups</option>
+          </Select>
+
+          <Select
+            aria-label="Filter by group"
+            value={groupFilter}
+            onChange={(e) => {
+              setGroupFilter(e.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="">All Groups</option>
+            {groups.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.name}
+              </option>
+            ))}
+          </Select>
+
           {isHqAdmin && (
             <Select
+              aria-label="Filter by church"
               value={churchFilter}
               onChange={(e) => {
                 setChurchFilter(e.target.value);
@@ -867,6 +1011,177 @@ export default function AllPostsPage() {
             </div>
           </div>
         )}
+      </Modal>
+
+      {/* Create / Publish Post Modal */}
+      <Modal
+        open={createOpen}
+        onClose={() => !creating && setCreateOpen(false)}
+        title="Add New Post"
+        description="Publish an official church notice, advert, or news update, or submit a regular member post."
+      >
+        <form onSubmit={handleCreatePost} className="space-y-4">
+          <div>
+            <FieldLabel>Post As</FieldLabel>
+            <div className="mt-1 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setPublishMode('official')}
+                className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${
+                  publishMode === 'official'
+                    ? 'border-[#0a542d] bg-[#0a542d]/10 text-[#0a542d]'
+                    : 'border-[#e4dfd3] bg-white text-[#56635a] hover:border-[#0a542d]/40'
+                }`}
+              >
+                Admin (Publish Immediately)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPublishMode('member');
+                  if (
+                    newTarget === 'pastors' ||
+                    newTarget === 'leaders' ||
+                    newTarget === 'members'
+                  ) {
+                    setNewTarget('church');
+                  }
+                }}
+                className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${
+                  publishMode === 'member'
+                    ? 'border-[#0a542d] bg-[#0a542d]/10 text-[#0a542d]'
+                    : 'border-[#e4dfd3] bg-white text-[#56635a] hover:border-[#0a542d]/40'
+                }`}
+              >
+                Regular Member Post
+              </button>
+            </div>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <FieldLabel>Category</FieldLabel>
+              <Select
+                id="new-post-category"
+                aria-label="Category"
+                value={newCategory}
+                onChange={(e) => setNewCategory(e.target.value as PostCategory)}
+              >
+                <option value="announcement">Announcement</option>
+                <option value="news">News Update</option>
+                <option value="advert">Advert</option>
+                <option value="important">Important Information</option>
+                <option value="notice">Notice</option>
+                <option value="general">General</option>
+              </Select>
+            </div>
+
+            <div>
+              <FieldLabel>Target Audience</FieldLabel>
+              <Select
+                id="new-post-target"
+                aria-label="Target Audience"
+                value={newTarget}
+                onChange={(e) =>
+                  setNewTarget(
+                    e.target.value as
+                      | 'church'
+                      | 'general'
+                      | 'pastors'
+                      | 'leaders'
+                      | 'members'
+                      | 'group',
+                  )
+                }
+              >
+                <option value="church">Entire Church</option>
+                {publishMode === 'official' && (
+                  <>
+                    <option value="pastors">Pastors Only</option>
+                    <option value="leaders">Church Leaders Only</option>
+                    <option value="members">Members Only</option>
+                  </>
+                )}
+                <option value="group">Specific Group</option>
+                {isHqAdmin && <option value="general">All Churches (HQ)</option>}
+              </Select>
+            </div>
+          </div>
+
+          {newTarget === 'group' && (
+            <div>
+              <FieldLabel>Select Church Group</FieldLabel>
+              <Select
+                id="new-post-group"
+                aria-label="Select Church Group"
+                value={newGroupId}
+                onChange={(e) => setNewGroupId(e.target.value)}
+              >
+                <option value="">Choose a group...</option>
+                {groups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          )}
+
+          <div>
+            <FieldLabel>Message / Content</FieldLabel>
+            <Textarea
+              id="new-post-body"
+              aria-label="Message / Content"
+              rows={5}
+              value={newBody}
+              onChange={(e) => setNewBody(e.target.value)}
+              placeholder="Write your announcement, advert, news update, or church message..."
+            />
+          </div>
+
+          {publishMode === 'official' && (
+            <div className="flex flex-wrap items-center gap-4 rounded-lg border border-[#e4dfd3] bg-[#faf7f0] p-3">
+              <label className="flex items-center gap-2 text-xs font-medium text-[#16241b]">
+                <input
+                  type="checkbox"
+                  checked={newPinned}
+                  onChange={(e) => setNewPinned(e.target.checked)}
+                  className="h-4 w-4 rounded border-[#d6cfc0] text-[#0a542d] focus:ring-[#0a542d]"
+                />
+                Pin to top of feed
+              </label>
+              {newPinned && (
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-[#56635a]">Duration (days):</span>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={90}
+                    value={newPinDays}
+                    onChange={(e) => setNewPinDays(e.target.value)}
+                    className="w-20"
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 border-t border-[#e4dfd3] pt-3">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={creating}
+              onClick={() => setCreateOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" size="sm" loading={creating}>
+              <Send className="h-3.5 w-3.5" />
+              {publishMode === 'official' ? 'Publish Post' : 'Submit Post'}
+            </Button>
+          </div>
+        </form>
       </Modal>
     </div>
   );

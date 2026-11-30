@@ -211,4 +211,130 @@ describe('Integration: All Posts DataTable & Preview Moderation', () => {
       });
     });
   });
+
+  it('opens Add New modal next to Refresh, publishes official post to Pastors Only, and applies Audience/Group filters', async () => {
+    const user = userEvent.setup();
+    mockUseAuth.mockReturnValue({
+      isHqAdmin: false,
+      isChurchAdmin: true,
+      administeredChurchIds: ['church-ikorodu'],
+      scopedChurchId: 'church-ikorodu',
+    });
+
+    const getSpy = vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
+      if (path === '/groups') {
+        return {
+          data: [{ id: 'grp-choir', name: 'Mass Choir', churchId: 'church-ikorodu' }],
+        };
+      }
+      if (path === '/posts/admin/all') {
+        return {
+          data: SAMPLE_POSTS,
+          meta: { page: 1, limit: 20, total: 2, totalPages: 1 },
+        };
+      }
+      return { data: [] };
+    });
+    const postSpy = vi.spyOn(api, 'post').mockResolvedValueOnce({ data: { id: 'new-ann-1' } });
+
+    render(
+      <ToastProvider>
+        <AllPostsPage />
+      </ToastProvider>,
+    );
+
+    await screen.findByText('Choir practice holds Saturday 4pm');
+
+    // Filter by Audience and Group
+    await user.selectOptions(screen.getByLabelText('Filter by audience'), 'group');
+    await user.selectOptions(screen.getByLabelText('Filter by group'), 'grp-choir');
+
+    await waitFor(() => {
+      expect(getSpy).toHaveBeenCalledWith(
+        '/posts/admin/all',
+        expect.objectContaining({
+          audience: 'group',
+          groupId: 'grp-choir',
+          churchId: 'church-ikorodu',
+        }),
+      );
+    });
+
+    // Click Add New button next to Refresh
+    await user.click(screen.getByRole('button', { name: /Add New/i }));
+    expect(await screen.findByText('Add New Post')).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText('Category'), 'advert');
+    await user.selectOptions(screen.getByLabelText('Target Audience'), 'pastors');
+    await user.type(
+      screen.getByLabelText('Message / Content'),
+      'Pastors council retreat holds Friday.',
+    );
+    await user.click(screen.getByRole('button', { name: /Publish Post/i }));
+
+    await waitFor(() => {
+      expect(postSpy).toHaveBeenCalledWith('/communication/announcements', {
+        type: 'text',
+        category: 'advert',
+        audience: 'church',
+        audienceChurchId: 'church-ikorodu',
+        audienceGroupId: undefined,
+        targetRole: 'pastors',
+        body: 'Pastors council retreat holds Friday.',
+        isPinned: false,
+        pinDays: undefined,
+      });
+    });
+  });
+
+  it('allows admin to switch to Regular Member Post and target a specific Church Group', async () => {
+    const user = userEvent.setup();
+    mockUseAuth.mockReturnValue({
+      isHqAdmin: false,
+      isChurchAdmin: true,
+      administeredChurchIds: ['church-ikorodu'],
+      scopedChurchId: 'church-ikorodu',
+    });
+
+    vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
+      if (path === '/groups') {
+        return {
+          data: [{ id: 'grp-choir', name: 'Mass Choir', churchId: 'church-ikorodu' }],
+        };
+      }
+      if (path === '/posts/admin/all') {
+        return {
+          data: SAMPLE_POSTS,
+          meta: { page: 1, limit: 20, total: 2, totalPages: 1 },
+        };
+      }
+      return { data: [] };
+    });
+    const postSpy = vi.spyOn(api, 'post').mockResolvedValueOnce({ data: { id: 'new-post-1' } });
+
+    render(
+      <ToastProvider>
+        <AllPostsPage />
+      </ToastProvider>,
+    );
+
+    await screen.findByText('Choir practice holds Saturday 4pm');
+
+    await user.click(screen.getByRole('button', { name: /Add New/i }));
+    await user.click(screen.getByRole('button', { name: /Regular Member Post/i }));
+    await user.selectOptions(screen.getByLabelText('Target Audience'), 'group');
+    await user.selectOptions(screen.getByLabelText('Select Church Group'), 'grp-choir');
+    await user.type(screen.getByLabelText('Message / Content'), 'Choir uniforms arrive Sunday.');
+    await user.click(screen.getByRole('button', { name: /Submit Post/i }));
+
+    await waitFor(() => {
+      expect(postSpy).toHaveBeenCalledWith('/posts', {
+        type: 'text',
+        category: 'announcement',
+        audience: 'group',
+        audienceGroupId: 'grp-choir',
+        body: 'Choir uniforms arrive Sunday.',
+      });
+    });
+  });
 });
