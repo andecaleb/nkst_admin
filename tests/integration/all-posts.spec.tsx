@@ -1,0 +1,189 @@
+import React from 'react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import AllPostsPage from '@/app/(admin)/moderation/posts/page';
+import { ToastProvider } from '@/components/ui/toast';
+import { api } from '@/lib/api-client';
+import type { PostRecord } from '@/types/api';
+
+const mockUseAuth = vi.fn();
+vi.mock('@/lib/auth-context', () => ({
+  useAuth: () => mockUseAuth(),
+}));
+
+const SAMPLE_POSTS: PostRecord[] = [
+  {
+    id: 'post-pending',
+    authorId: 'author-1',
+    churchId: 'church-ikorodu',
+    type: 'text',
+    category: 'notice',
+    audience: 'church',
+    body: 'Choir practice holds Saturday 4pm',
+    status: 'pending_review',
+    isOfficial: false,
+    isPinned: false,
+    createdAt: '2026-11-30T10:00:00Z',
+    author: {
+      id: 'author-1',
+      fullName: 'Terfa Tarka',
+      churchId: 'church-ikorodu',
+      isVerified: true,
+      verificationBadge: 'Verified',
+      profileVisibility: 'public',
+    },
+    church: { id: 'church-ikorodu', name: 'NKST Church Ikorodu' },
+  },
+  {
+    id: 'post-approved',
+    authorId: 'author-2',
+    churchId: 'church-ikorodu',
+    type: 'text',
+    category: 'general',
+    audience: 'church',
+    body: 'Sunday thanksgiving was blessed',
+    status: 'approved',
+    isOfficial: false,
+    isPinned: false,
+    createdAt: '2026-11-29T10:00:00Z',
+    author: {
+      id: 'author-2',
+      fullName: 'Dooshima Tarkaa',
+      churchId: 'church-ikorodu',
+      isVerified: true,
+      verificationBadge: 'Verified',
+      profileVisibility: 'public',
+    },
+    church: { id: 'church-ikorodu', name: 'NKST Church Ikorodu' },
+  },
+];
+
+describe('Integration: All Posts DataTable & Preview Moderation', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('shows all church posts in a DataTable with author links, Review status, conditional Approve/Reject, and Delete on all rows', async () => {
+    mockUseAuth.mockReturnValue({
+      isHqAdmin: false,
+      isChurchAdmin: true,
+      administeredChurchIds: ['church-ikorodu'],
+      scopedChurchId: 'church-ikorodu',
+    });
+
+    vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
+      if (path === '/posts/admin/all') {
+        return {
+          data: SAMPLE_POSTS,
+          meta: { page: 1, limit: 20, total: 2, totalPages: 1 },
+        };
+      }
+      return { data: [] };
+    });
+
+    render(
+      <ToastProvider>
+        <AllPostsPage />
+      </ToastProvider>,
+    );
+
+    expect(await screen.findByText('All Posts')).toBeInTheDocument();
+    expect(screen.getByText('Choir practice holds Saturday 4pm')).toBeInTheDocument();
+    expect(screen.getByText('Sunday thanksgiving was blessed')).toBeInTheDocument();
+
+    // Author links point to /members?memberId=...
+    const authorLink = screen.getByRole('link', { name: /Terfa Tarka/i });
+    expect(authorLink).toHaveAttribute('href', '/members?memberId=author-1');
+
+    // Review badges: Pending & Approved (not repeated in Church column since non-HQ)
+    expect(screen.queryByRole('columnheader', { name: 'Church' })).not.toBeInTheDocument();
+    expect(screen.getAllByText('Pending').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Approved').length).toBeGreaterThanOrEqual(1);
+
+    // Only 1 pending post -> 1 Approve button, 1 Reject button; 2 Delete buttons (all posts)
+    expect(screen.getAllByRole('button', { name: /^Approve$/i })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /^Reject$/i })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /Delete post/i })).toHaveLength(2);
+  });
+
+  it('shows the Church column and Church filter for Super Admin (isHqAdmin)', async () => {
+    mockUseAuth.mockReturnValue({
+      isHqAdmin: true,
+      isChurchAdmin: false,
+      administeredChurchIds: [],
+      scopedChurchId: undefined,
+    });
+
+    vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
+      if (path === '/posts/admin/all') {
+        return {
+          data: SAMPLE_POSTS,
+          meta: { page: 1, limit: 20, total: 2, totalPages: 1 },
+        };
+      }
+      if (path === '/churches') {
+        return { data: [{ id: 'church-ikorodu', name: 'NKST Church Ikorodu' }] };
+      }
+      return { data: [] };
+    });
+
+    render(
+      <ToastProvider>
+        <AllPostsPage />
+      </ToastProvider>,
+    );
+
+    expect(await screen.findByRole('columnheader', { name: 'Church' })).toBeInTheDocument();
+    expect(screen.getAllByText('NKST Church Ikorodu').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('opens Preview modal with moderation actions and rejects with inbox message', async () => {
+    const user = userEvent.setup();
+    mockUseAuth.mockReturnValue({
+      isHqAdmin: false,
+      isChurchAdmin: true,
+      administeredChurchIds: ['church-ikorodu'],
+      scopedChurchId: 'church-ikorodu',
+    });
+
+    vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
+      if (path === '/posts/admin/all') {
+        return {
+          data: [SAMPLE_POSTS[0]],
+          meta: { page: 1, limit: 20, total: 1, totalPages: 1 },
+        };
+      }
+      return { data: [] };
+    });
+    const patchSpy = vi.spyOn(api, 'patch').mockResolvedValueOnce({ data: {} });
+
+    render(
+      <ToastProvider>
+        <AllPostsPage />
+      </ToastProvider>,
+    );
+
+    await screen.findByText('Choir practice holds Saturday 4pm');
+    await user.click(screen.getByRole('button', { name: /Preview/i }));
+
+    expect(await screen.findByText('Post Preview & Moderation')).toBeInTheDocument();
+
+    // Reject from inside the Preview modal
+    const rejectButtons = screen.getAllByRole('button', { name: /^Reject$/i });
+    await user.click(rejectButtons[rejectButtons.length - 1]);
+
+    await user.type(
+      screen.getByPlaceholderText(/delivered to the user's inbox/i),
+      'Please clarify the venue.',
+    );
+    await user.click(screen.getByRole('button', { name: /Reject & Send to Inbox/i }));
+
+    await waitFor(() => {
+      expect(patchSpy).toHaveBeenCalledWith('/posts/post-pending/moderate', {
+        action: 'reject',
+        reason: 'Please clarify the venue.',
+      });
+    });
+  });
+});

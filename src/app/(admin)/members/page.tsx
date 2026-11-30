@@ -350,6 +350,17 @@ export default function MembersRbacPage() {
     loadData();
   }, [loadData]);
 
+  useEffect(() => {
+    if (typeof window !== 'undefined' && canViewMembers) {
+      const qsMemberId = new URLSearchParams(window.location.search).get('memberId');
+      if (qsMemberId && isValidUuid(qsMemberId)) {
+        setUuidLookup(qsMemberId);
+        inspectMember(qsMemberId);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canViewMembers]);
+
   const visibleRows = useMemo(() => {
     const positionRank = (pos: string) => {
       if (pos.includes('Platform Admin')) return 0;

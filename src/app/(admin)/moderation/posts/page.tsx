@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import {
   FileCheck2,
   CheckCircle2,
@@ -9,6 +10,13 @@ import {
   History,
   RefreshCw,
   Paperclip,
+  Eye,
+  Trash2,
+  Search,
+  ExternalLink,
+  ChevronLeft,
+  ChevronRight,
+  Building2,
 } from 'lucide-react';
 import { api, ApiError } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
@@ -17,6 +25,7 @@ import {
   Button,
   Card,
   EmptyState,
+  Input,
   LoadingRows,
   Modal,
   PageHeader,
@@ -27,62 +36,187 @@ import {
 import { useToast } from '@/components/ui/toast';
 import { formatDateTime, formatEnumLabel } from '@/lib/format';
 import type {
+  ChurchRecord,
   ModerationActionEntry,
+  PaginationMeta,
   PostCategory,
   PostRecord,
+  PostStatus,
   PostType,
 } from '@/types/api';
 
-export default function PostsModerationPage() {
-  const { isPlatformAdmin, isChurchAdmin, administeredChurchIds, scopedChurchId } = useAuth();
+const REVIEW_BADGE_LABEL: Record<PostStatus, string> = {
+  pending_review: 'Pending',
+  approved: 'Approved',
+  rejected: 'Rejected',
+  needs_correction: 'Needs Correction',
+  held_unverified: 'Held Unverified',
+  draft: 'Draft',
+  removed: 'Removed',
+};
+
+function needsModeration(status: PostStatus): boolean {
+  return (
+    status === 'pending_review' ||
+    status === 'needs_correction' ||
+    status === 'held_unverified'
+  );
+}
+
+export default function AllPostsPage() {
+  const { isHqAdmin, isChurchAdmin, administeredChurchIds, scopedChurchId } = useAuth();
   const toast = useToast();
 
   const [posts, setPosts] = useState<PostRecord[]>([]);
+  const [churches, setChurches] = useState<ChurchRecord[]>([]);
+  const [meta, setMeta] = useState<Partial<PaginationMeta>>({
+    page: 1,
+    limit: 20,
+    total: 0,
+    totalPages: 1,
+  });
+  const [page, setPage] = useState(1);
+
+  // Top filters
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<PostStatus | ''>('');
   const [category, setCategory] = useState<PostCategory | ''>('');
   const [type, setType] = useState<PostType | ''>('');
+  const [churchFilter, setChurchFilter] = useState('');
   const [loading, setLoading] = useState(true);
+
+  // Modals
+  const [previewPost, setPreviewPost] = useState<PostRecord | null>(null);
+  const [previewHistory, setPreviewHistory] = useState<ModerationActionEntry[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
 
   const [rejectTarget, setRejectTarget] = useState<PostRecord | null>(null);
   const [correctionTarget, setCorrectionTarget] = useState<PostRecord | null>(null);
-  const [historyPost, setHistoryPost] = useState<PostRecord | null>(null);
-  const [historyItems, setHistoryItems] = useState<ModerationActionEntry[]>([]);
-  const [loadingHistory, setLoadingHistory] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<PostRecord | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
-  const loadQueue = useCallback(async () => {
+  const loadChurches = useCallback(async () => {
+    if (!isHqAdmin) return;
+    try {
+      const res = await api.get<ChurchRecord[]>('/churches', { page: 1, limit: 100 });
+      setChurches(Array.isArray(res.data) ? res.data : []);
+    } catch {
+      // Non-blocking
+    }
+  }, [isHqAdmin]);
+
+  const loadPosts = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.get<PostRecord[]>('/posts/moderation/queue', {
-        category: category || undefined,
-        type: type || undefined,
-        churchId: !isPlatformAdmin && isChurchAdmin ? scopedChurchId : undefined,
-        page: 1,
-        limit: 50,
-      });
-      const rawPosts = Array.isArray(res.data) ? res.data : [];
-      setPosts(
-        isPlatformAdmin || !isChurchAdmin
-          ? rawPosts
-          : rawPosts.filter((p) => administeredChurchIds.includes(p.churchId)),
-      );
+      try {
+        const res = await api.get<PostRecord[]>('/posts/admin/all', {
+          search: search.trim() || undefined,
+          status: statusFilter || undefined,
+          category: category || undefined,
+          type: type || undefined,
+          churchId: isHqAdmin ? churchFilter || undefined : scopedChurchId,
+          page,
+          limit: 20,
+        });
+        const list = Array.isArray(res.data) ? res.data : [];
+        setPosts(
+          isHqAdmin || !isChurchAdmin
+            ? list
+            : list.filter((p) => administeredChurchIds.includes(p.churchId)),
+        );
+        setMeta(res.meta || { page: 1, limit: 20, total: list.length, totalPages: 1 });
+      } catch (err) {
+        // Fallback if backend hasn't restarted yet with /posts/admin/all
+        if (err instanceof ApiError && err.status === 404) {
+          const [queueRes, feedRes] = await Promise.all([
+            api.get<PostRecord[]>('/posts/moderation/queue', {
+              category: category || undefined,
+              type: type || undefined,
+              churchId: isHqAdmin ? churchFilter || undefined : scopedChurchId,
+              page: 1,
+              limit: 50,
+            }),
+            api.get<PostRecord[]>('/posts/feed', {
+              category: category || undefined,
+              type: type || undefined,
+              churchId: isHqAdmin ? churchFilter || undefined : scopedChurchId,
+              page: 1,
+              limit: 50,
+            }),
+          ]);
+          const merged = new Map<string, PostRecord>();
+          [
+            ...(Array.isArray(queueRes.data) ? queueRes.data : []),
+            ...(Array.isArray(feedRes.data) ? feedRes.data : []),
+          ].forEach((p) => merged.set(p.id, p));
+
+          const filtered = Array.from(merged.values())
+            .filter((p) => isHqAdmin || !isChurchAdmin || administeredChurchIds.includes(p.churchId))
+            .filter((p) => (!statusFilter ? true : p.status === statusFilter))
+            .filter((p) => {
+              if (!search.trim()) return true;
+              const q = search.trim().toLowerCase();
+              return `${p.body || ''} ${p.author?.fullName || ''}`.toLowerCase().includes(q);
+            })
+            .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+          setPosts(filtered);
+          setMeta({ page: 1, limit: 20, total: filtered.length, totalPages: 1 });
+        } else {
+          throw err;
+        }
+      }
     } catch (err) {
       toast.error(
-        'Failed to load posts moderation queue',
+        'Failed to load posts',
         err instanceof ApiError ? err.message : undefined,
       );
     } finally {
       setLoading(false);
     }
-  }, [category, type, isPlatformAdmin, isChurchAdmin, administeredChurchIds, scopedChurchId, toast]);
+  }, [
+    search,
+    statusFilter,
+    category,
+    type,
+    churchFilter,
+    page,
+    isHqAdmin,
+    isChurchAdmin,
+    administeredChurchIds,
+    scopedChurchId,
+    toast,
+  ]);
 
   useEffect(() => {
-    loadQueue();
-  }, [loadQueue]);
+    loadChurches();
+  }, [loadChurches]);
+
+  useEffect(() => {
+    loadPosts();
+  }, [loadPosts]);
+
+  const openPreview = async (post: PostRecord) => {
+    setPreviewPost(post);
+    setLoadingHistory(true);
+    try {
+      const res = await api.get<ModerationActionEntry[]>(
+        `/posts/${post.id}/moderation-history`,
+      );
+      setPreviewHistory(Array.isArray(res.data) ? res.data : []);
+    } catch {
+      setPreviewHistory([]);
+    } finally {
+      setLoadingHistory(false);
+    }
+  };
 
   const handleApprove = async (post: PostRecord) => {
     try {
       await api.patch(`/posts/${post.id}/moderate`, { action: 'approve' });
       toast.success('Post approved', 'Now visible to its target audience.');
-      loadQueue();
+      setPreviewPost(null);
+      loadPosts();
     } catch (err) {
       toast.error('Approval failed', err instanceof ApiError ? err.message : undefined);
     }
@@ -95,8 +229,12 @@ export default function PostsModerationPage() {
         action: 'reject',
         reason,
       });
-      toast.success('Post rejected', 'Author has been notified with your reason.');
-      loadQueue();
+      toast.success(
+        'Post rejected',
+        'A rejection message with your reason has been delivered to the author’s inbox.',
+      );
+      setPreviewPost(null);
+      loadPosts();
     } catch (err) {
       toast.error('Rejection failed', err instanceof ApiError ? err.message : undefined);
       throw err;
@@ -111,47 +249,85 @@ export default function PostsModerationPage() {
         reason,
       });
       toast.success('Correction requested', 'Author can edit and resubmit the post.');
-      loadQueue();
+      setPreviewPost(null);
+      loadPosts();
     } catch (err) {
       toast.error('Action failed', err instanceof ApiError ? err.message : undefined);
       throw err;
     }
   };
 
-  const openHistory = async (post: PostRecord) => {
-    setHistoryPost(post);
-    setLoadingHistory(true);
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      const res = await api.get<ModerationActionEntry[]>(
-        `/posts/${post.id}/moderation-history`,
-      );
-      setHistoryItems(Array.isArray(res.data) ? res.data : []);
+      await api.delete(`/posts/${deleteTarget.id}`);
+      toast.success('Post deleted');
+      setDeleteTarget(null);
+      setPreviewPost(null);
+      loadPosts();
     } catch (err) {
-      toast.error('Failed to load moderation history', err instanceof ApiError ? err.message : undefined);
+      toast.error('Delete failed', err instanceof ApiError ? err.message : undefined);
     } finally {
-      setLoadingHistory(false);
+      setDeleting(false);
     }
   };
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Posts Moderation Queue"
-        description="Every member-generated post requires moderator validation before public visibility. Group posts are moderated by Group Admins; church and general posts by Church Admins."
-        badge={<Badge tone="amber">{posts.length} Pending</Badge>}
+        title="All Posts"
+        description={
+          isHqAdmin
+            ? 'Super Admin overview of all posts across every NKST congregation. Review pending posts, preview content, or delete posts.'
+            : 'View and moderate all posts under your congregation. Approve or reject pending posts, preview full media, or remove posts.'
+        }
+        badge={<Badge tone="gold">{meta.total ?? posts.length} Posts</Badge>}
         actions={
-          <Button variant="secondary" size="sm" onClick={loadQueue} loading={loading}>
+          <Button variant="secondary" size="sm" onClick={loadPosts} loading={loading}>
             <RefreshCw className="h-3.5 w-3.5" />
             Refresh
           </Button>
         }
       />
 
+      {/* Top Filters */}
       <Card className="p-4">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className={`grid gap-3 sm:grid-cols-2 ${isHqAdmin ? 'lg:grid-cols-5' : 'lg:grid-cols-4'}`}>
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[#6c7870]" />
+            <Input
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Search post or author..."
+              className="pl-9"
+            />
+          </div>
+
+          <Select
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value as PostStatus | '');
+              setPage(1);
+            }}
+          >
+            <option value="">All Review Statuses</option>
+            <option value="pending_review">Pending</option>
+            <option value="approved">Approved</option>
+            <option value="rejected">Rejected</option>
+            <option value="needs_correction">Needs Correction</option>
+            <option value="held_unverified">Held Unverified</option>
+          </Select>
+
           <Select
             value={type}
-            onChange={(e) => setType(e.target.value as PostType | '')}
+            onChange={(e) => {
+              setType(e.target.value as PostType | '');
+              setPage(1);
+            }}
           >
             <option value="">All Post Types</option>
             <option value="text">Text</option>
@@ -159,9 +335,13 @@ export default function PostsModerationPage() {
             <option value="video">Video</option>
             <option value="document">Document</option>
           </Select>
+
           <Select
             value={category}
-            onChange={(e) => setCategory(e.target.value as PostCategory | '')}
+            onChange={(e) => {
+              setCategory(e.target.value as PostCategory | '');
+              setPage(1);
+            }}
           >
             <option value="">All Categories</option>
             <option value="general">General</option>
@@ -169,100 +349,359 @@ export default function PostsModerationPage() {
             <option value="notice">Notice</option>
             <option value="advert">Advert</option>
             <option value="important">Important Information</option>
+            <option value="announcement">Announcement</option>
           </Select>
+
+          {isHqAdmin && (
+            <Select
+              value={churchFilter}
+              onChange={(e) => {
+                setChurchFilter(e.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="">All Churches</option>
+              {churches.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </Select>
+          )}
         </div>
       </Card>
 
+      {/* All Posts DataTable */}
       {loading ? (
-        <LoadingRows count={4} />
+        <LoadingRows count={6} />
       ) : posts.length === 0 ? (
         <EmptyState
           icon={<FileCheck2 className="h-6 w-6" />}
-          title="No posts awaiting moderation"
-          description="All pending posts in your moderation scope have been reviewed."
+          title="No posts match your filters"
+          description="Posts submitted by members in your scope will appear here."
         />
       ) : (
-        <div className="space-y-4">
-          {posts.map((post) => (
-            <Card key={post.id} className="p-5">
-              <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                <div className="min-w-0 flex-1 space-y-2.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-semibold text-[#16241b]">
-                      {post.author?.fullName || post.authorId.slice(0, 8)}
-                    </span>
-                    <Badge tone="gold">{formatEnumLabel(post.category)}</Badge>
-                    <Badge tone="neutral">{formatEnumLabel(post.type)}</Badge>
-                    <Badge tone="neutral">Audience: {formatEnumLabel(post.audience)}</Badge>
-                    <Badge tone={statusTone(post.status)}>{formatEnumLabel(post.status)}</Badge>
-                  </div>
+        <Card className="overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-[#e4dfd3] bg-[#f4efe4] text-[11px] uppercase tracking-wider text-[#56635a]">
+                  <th className="px-4 py-3.5 w-14">S/No.</th>
+                  <th className="px-4 py-3.5">Author</th>
+                  {isHqAdmin && <th className="px-4 py-3.5">Church</th>}
+                  <th className="px-4 py-3.5">Post Content</th>
+                  <th className="px-4 py-3.5">Review</th>
+                  <th className="px-4 py-3.5">Created</th>
+                  <th className="px-4 py-3.5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#ece7dc]">
+                {posts.map((post, idx) => {
+                  const serialNo = ((meta.page ?? page) - 1) * (meta.limit ?? 20) + idx + 1;
+                  const authorName = post.author?.fullName || post.authorId.slice(0, 8);
+                  const isModPending = needsModeration(post.status);
 
-                  <p className="text-xs text-[#56635a]">
-                    {post.church?.name || post.churchId} · Submitted {formatDateTime(post.createdAt)}
-                  </p>
+                  return (
+                    <tr key={post.id} className="hover:bg-[#faf7f0] transition-colors">
+                      <td className="px-4 py-3.5 font-mono text-[#56635a]">{serialNo}</td>
 
-                  {post.body && (
-                    <div className="rounded-lg border border-[#e4dfd3] bg-[#faf7f0] p-3.5 text-sm text-[#16241b] whitespace-pre-wrap leading-relaxed">
-                      {post.body}
-                    </div>
-                  )}
-
-                  {post.media && post.media.length > 0 && (
-                    <div className="flex flex-wrap gap-2 pt-1">
-                      {post.media.map((m) => (
-                        <a
-                          key={m.id}
-                          href={m.fileUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#e4dfd3] bg-[#faf7f0] px-3 py-1.5 text-xs text-[#0a542d] hover:border-[#d48a1f]/45"
+                      <td className="px-4 py-3.5 whitespace-nowrap">
+                        <Link
+                          href={`/members?memberId=${post.authorId}`}
+                          className="inline-flex items-center gap-1 font-semibold text-[#063b20] hover:text-[#0a542d] hover:underline"
+                          title="Inspect author profile"
                         >
-                          <Paperclip className="h-3.5 w-3.5" />
-                          {m.fileName} ({m.kind})
-                        </a>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                          {authorName}
+                          <ExternalLink className="h-3 w-3 text-[#d48a1f]" />
+                        </Link>
+                      </td>
 
-                <div className="flex flex-wrap shrink-0 items-center gap-2">
-                  <Button variant="emerald" size="sm" onClick={() => handleApprove(post)}>
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    Approve
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => setCorrectionTarget(post)}
-                  >
-                    <MessageSquareWarning className="h-3.5 w-3.5 text-[#b83227]" />
-                    Request Correction
-                  </Button>
-                  <Button variant="danger" size="sm" onClick={() => setRejectTarget(post)}>
-                    <XCircle className="h-3.5 w-3.5" />
-                    Reject
-                  </Button>
-                  <Button variant="ghost" size="sm" onClick={() => openHistory(post)}>
-                    <History className="h-3.5 w-3.5" />
-                    History
-                  </Button>
-                </div>
+                      {isHqAdmin && (
+                        <td className="px-4 py-3.5 text-[#3e4c42]">
+                          <span className="inline-flex items-center gap-1">
+                            <Building2 className="h-3.5 w-3.5 text-[#0a542d] shrink-0" />
+                            {post.church?.name || post.author?.church?.name || post.churchId.slice(0, 8)}
+                          </span>
+                        </td>
+                      )}
+
+                      <td className="px-4 py-3.5 max-w-md space-y-1">
+                        <div className="flex flex-wrap items-center gap-1">
+                          <Badge tone="gold">{formatEnumLabel(post.category)}</Badge>
+                          <Badge tone="neutral">{formatEnumLabel(post.type)}</Badge>
+                          <Badge tone="neutral">{formatEnumLabel(post.audience)}</Badge>
+                          {post.media && post.media.length > 0 && (
+                            <Badge tone="neutral">
+                              <Paperclip className="h-3 w-3" />
+                              {post.media.length}
+                            </Badge>
+                          )}
+                        </div>
+                        <p className="text-[#16241b] line-clamp-2">
+                          {post.body || <span className="italic text-[#869189]">(Media post)</span>}
+                        </p>
+                      </td>
+
+                      <td className="px-4 py-3.5 whitespace-nowrap">
+                        <Badge tone={statusTone(post.status)}>
+                          {REVIEW_BADGE_LABEL[post.status] || formatEnumLabel(post.status)}
+                        </Badge>
+                      </td>
+
+                      <td className="px-4 py-3.5 text-[#56635a] whitespace-nowrap">
+                        {formatDateTime(post.createdAt)}
+                      </td>
+
+                      <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => openPreview(post)}
+                          >
+                            <Eye className="h-3.5 w-3.5 text-[#0a542d]" />
+                            Preview
+                          </Button>
+
+                          {isModPending && (
+                            <>
+                              <Button
+                                variant="emerald"
+                                size="sm"
+                                onClick={() => handleApprove(post)}
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                Approve
+                              </Button>
+                              <Button
+                                variant="danger"
+                                size="sm"
+                                onClick={() => setRejectTarget(post)}
+                              >
+                                <XCircle className="h-3.5 w-3.5" />
+                                Reject
+                              </Button>
+                            </>
+                          )}
+
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            aria-label={`Delete post ${serialNo}`}
+                            onClick={() => setDeleteTarget(post)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Delete
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {(meta.totalPages ?? 1) > 1 && (
+            <div className="flex items-center justify-between border-t border-[#e4dfd3] bg-[#faf7f0] px-4 py-3 text-xs text-[#56635a]">
+              <span>
+                Page <strong className="text-[#16241b]">{meta.page ?? page}</strong> of{' '}
+                <strong className="text-[#16241b]">{meta.totalPages ?? 1}</strong> ·{' '}
+                {meta.total ?? posts.length} total posts
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={!meta.hasPreviousPage}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  Previous
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={!meta.hasNextPage}
+                  onClick={() => setPage((p) => p + 1)}
+                >
+                  Next
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </Button>
               </div>
-            </Card>
-          ))}
-        </div>
+            </div>
+          )}
+        </Card>
       )}
 
+      {/* Post Preview & Actions Modal */}
+      <Modal
+        open={Boolean(previewPost)}
+        onClose={() => setPreviewPost(null)}
+        title="Post Preview & Moderation"
+        description={
+          previewPost
+            ? `Submitted ${formatDateTime(previewPost.createdAt)}`
+            : undefined
+        }
+        maxWidth="max-w-2xl"
+      >
+        {previewPost && (
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e4dfd3] pb-3">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <Link
+                  href={`/members?memberId=${previewPost.authorId}`}
+                  className="inline-flex items-center gap-1 font-bold text-[#063b20] hover:underline"
+                >
+                  {previewPost.author?.fullName || previewPost.authorId}
+                  <ExternalLink className="h-3 w-3 text-[#d48a1f]" />
+                </Link>
+                {(previewPost.church?.name || previewPost.author?.church?.name) && (
+                  <Badge tone="neutral">
+                    {previewPost.church?.name || previewPost.author?.church?.name}
+                  </Badge>
+                )}
+              </div>
+              <Badge tone={statusTone(previewPost.status)}>
+                {REVIEW_BADGE_LABEL[previewPost.status] || formatEnumLabel(previewPost.status)}
+              </Badge>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              <Badge tone="gold">{formatEnumLabel(previewPost.category)}</Badge>
+              <Badge tone="neutral">{formatEnumLabel(previewPost.type)}</Badge>
+              <Badge tone="neutral">Audience: {formatEnumLabel(previewPost.audience)}</Badge>
+            </div>
+
+            {previewPost.body && (
+              <div className="rounded-xl border border-[#e4dfd3] bg-[#faf7f0] p-4 text-sm text-[#16241b] whitespace-pre-wrap leading-relaxed">
+                {previewPost.body}
+              </div>
+            )}
+
+            {previewPost.media && previewPost.media.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#56635a]">
+                  Attachments ({previewPost.media.length})
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {previewPost.media.map((m) => (
+                    <div
+                      key={m.id}
+                      className="rounded-xl border border-[#e4dfd3] bg-[#faf7f0] p-2.5 space-y-2"
+                    >
+                      {m.kind === 'image' && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={m.fileUrl}
+                          alt={m.fileName}
+                          className="h-40 w-full rounded-lg object-cover"
+                        />
+                      )}
+                      <a
+                        href={m.fileUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0a542d] hover:underline"
+                      >
+                        <Paperclip className="h-3.5 w-3.5" />
+                        {m.fileName} ({m.kind})
+                      </a>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Moderation History inside Preview */}
+            <div className="space-y-2 border-t border-[#e4dfd3] pt-3">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#56635a] flex items-center gap-1.5">
+                <History className="h-3.5 w-3.5" />
+                Moderation History
+              </p>
+              {loadingHistory ? (
+                <p className="text-xs text-[#56635a]">Loading history...</p>
+              ) : previewHistory.length === 0 ? (
+                <p className="text-xs text-[#869189]">No moderation actions recorded yet.</p>
+              ) : (
+                <div className="space-y-2 max-h-40 overflow-y-auto">
+                  {previewHistory.map((h) => (
+                    <div
+                      key={h.id}
+                      className="rounded-lg border border-[#e4dfd3] bg-[#faf7f0] p-2.5 text-xs space-y-0.5"
+                    >
+                      <div className="flex items-center justify-between">
+                        <Badge tone={statusTone(h.action)}>{formatEnumLabel(h.action)}</Badge>
+                        <span className="text-[#56635a]">{formatDateTime(h.createdAt)}</span>
+                      </div>
+                      {h.reason && <p className="text-[#3e4c42]">Note: {h.reason}</p>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Modal Actions */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#e4dfd3] pt-4">
+              <Button
+                variant="danger"
+                size="sm"
+                onClick={() => setDeleteTarget(previewPost)}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete Post
+              </Button>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {needsModeration(previewPost.status) && (
+                  <>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setCorrectionTarget(previewPost)}
+                    >
+                      <MessageSquareWarning className="h-3.5 w-3.5 text-[#a96910]" />
+                      Request Correction
+                    </Button>
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      onClick={() => setRejectTarget(previewPost)}
+                    >
+                      <XCircle className="h-3.5 w-3.5" />
+                      Reject
+                    </Button>
+                    <Button
+                      variant="emerald"
+                      size="sm"
+                      onClick={() => handleApprove(previewPost)}
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Approve
+                    </Button>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Reject Post Modal (sends message to user's inbox) */}
       <ReasonModal
         open={Boolean(rejectTarget)}
         onClose={() => setRejectTarget(null)}
         title="Reject Post"
-        description="Provide a reason for rejecting this post. The author will be notified."
-        confirmLabel="Reject Post"
+        description="Provide a reason why this post is rejected. This message will be sent directly to the author's inbox."
+        confirmLabel="Reject & Send to Inbox"
         confirmVariant="danger"
+        reasonLabel="Rejection Message"
+        reasonPlaceholder="Explain why this post was rejected (delivered to the user's inbox)..."
         onConfirm={handleReject}
       />
 
+      {/* Request Correction Modal */}
       <ReasonModal
         open={Boolean(correctionTarget)}
         onClose={() => setCorrectionTarget(null)}
@@ -275,38 +714,21 @@ export default function PostsModerationPage() {
         onConfirm={handleRequestCorrection}
       />
 
+      {/* Delete Post Confirmation Modal */}
       <Modal
-        open={Boolean(historyPost)}
-        onClose={() => setHistoryPost(null)}
-        title="Post Moderation History"
-        description={`Audit trail for post ${historyPost?.id.slice(0, 8)}`}
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        title="Delete Post"
+        description="This will remove the post from public feeds and admin lists."
       >
-        {loadingHistory ? (
-          <p className="text-xs text-[#56635a]">Loading history...</p>
-        ) : historyItems.length === 0 ? (
-          <p className="text-xs text-[#56635a]">No prior moderation actions on this post.</p>
-        ) : (
-          <div className="space-y-2.5">
-            {historyItems.map((h) => (
-              <div
-                key={h.id}
-                className="rounded-lg border border-[#e4dfd3] bg-[#faf7f0] p-3 text-xs space-y-1"
-              >
-                <div className="flex items-center justify-between">
-                  <Badge tone={statusTone(h.action)}>{formatEnumLabel(h.action)}</Badge>
-                  <span className="text-[#56635a]">{formatDateTime(h.createdAt)}</span>
-                </div>
-                <p className="text-[#3e4c42]">
-                  Moderator:{' '}
-                  {h.moderator
-                    ? `${h.moderator.firstName} ${h.moderator.surname}`
-                    : h.moderatorId}
-                </p>
-                {h.reason && <p className="text-[#56635a]">Note: {h.reason}</p>}
-              </div>
-            ))}
-          </div>
-        )}
+        <div className="flex justify-end gap-2.5">
+          <Button variant="ghost" onClick={() => setDeleteTarget(null)}>
+            Cancel
+          </Button>
+          <Button variant="danger" loading={deleting} onClick={handleDelete}>
+            Delete Post
+          </Button>
+        </div>
       </Modal>
     </div>
   );

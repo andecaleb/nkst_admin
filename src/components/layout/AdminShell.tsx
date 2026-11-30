@@ -94,7 +94,7 @@ export const NAV_GROUPS: NavGroup[] = [
     title: 'Moderation Center',
     items: [
       {
-        label: 'Posts Queue',
+        label: 'All Posts',
         href: '/moderation/posts',
         icon: FileCheck2,
         visible: (a) => a.isHqAdmin || a.isChurchAdmin || a.isGroupAdmin,
