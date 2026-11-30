@@ -32,6 +32,7 @@ import {
   Briefcase,
   Tags,
   UserCog,
+  Activity,
 } from 'lucide-react';
 import { useAuth, type AuthContextValue } from '@/lib/auth-context';
 import { api } from '@/lib/api-client';
@@ -62,12 +63,33 @@ export const NAV_GROUPS: NavGroup[] = [
     title: 'Overview',
     collapsible: false,
     hideHeading: true,
+    separatorAfter: true,
     items: [
       {
         label: 'Dashboard',
         href: '/',
         icon: LayoutDashboard,
         visible: (a) => a.isHqAdmin || a.isChurchAdmin || a.isGroupAdmin || a.can('branch.super_admin'),
+      },
+      {
+        label: 'Wallboard',
+        href: '/wallboard',
+        icon: Activity,
+        visible: (a) => a.isHqAdmin || a.isChurchAdmin || a.can('branch.super_admin'),
+      },
+    ],
+  },
+  {
+    title: 'Verification',
+    collapsible: false,
+    hideHeading: true,
+    separatorAfter: true,
+    items: [
+      {
+        label: 'Verification Queue',
+        href: '/verification',
+        icon: ShieldCheck,
+        visible: (a) => a.isHqAdmin || a.can('members.verify'),
       },
     ],
   },
@@ -128,20 +150,6 @@ export const NAV_GROUPS: NavGroup[] = [
         href: '/groups',
         icon: UsersRound,
         visible: (a) => a.isHqAdmin || a.isChurchAdmin || a.isGroupAdmin,
-      },
-    ],
-  },
-  {
-    title: 'Verification',
-    collapsible: false,
-    hideHeading: true,
-    separatorAfter: true,
-    items: [
-      {
-        label: 'Verification Queue',
-        href: '/verification',
-        icon: ShieldCheck,
-        visible: (a) => a.isHqAdmin || a.can('members.verify'),
       },
     ],
   },

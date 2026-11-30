@@ -65,7 +65,9 @@ describe('Integration: AdminShell Treeview Sidebar & Header Account Dropdown', (
     expect(govBtn).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByText('Jobs & Vacancies')).toBeInTheDocument();
     expect(screen.queryByText('All Posts')).not.toBeInTheDocument();
-    expect(screen.getByRole('separator')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Wallboard/i })).toHaveAttribute('href', '/wallboard');
+    expect(screen.getByRole('link', { name: /Verification Queue/i })).toHaveAttribute('href', '/verification');
+    expect(screen.getAllByRole('separator')).toHaveLength(2);
 
     // Expanding Community Content automatically collapses Operations
     await user.click(contentBtn);
