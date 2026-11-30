@@ -1,4 +1,5 @@
 import type { ApiResult, JsonApiErrorResponse, JsonApiSuccess } from '@/types/api';
+import { beginServerRequest, endServerRequest } from '@/lib/loading-tracker';
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/+$/, '') || 'http://localhost:8080/api/v1';
@@ -125,7 +126,7 @@ interface RequestOptions {
   _retried?: boolean;
 }
 
-export async function apiRequest<T>(
+async function executeApiRequest<T>(
   path: string,
   options: RequestOptions = {},
 ): Promise<ApiResult<T>> {
@@ -162,7 +163,7 @@ export async function apiRequest<T>(
   if (response.status === 401 && !skipAuth && !_retried) {
     const newAccessToken = await attemptTokenRefresh();
     if (newAccessToken) {
-      return apiRequest<T>(path, { ...options, _retried: true });
+      return executeApiRequest<T>(path, { ...options, _retried: true });
     }
   }
 
@@ -189,6 +190,18 @@ export async function apiRequest<T>(
   }
 
   return { data: json as T };
+}
+
+export async function apiRequest<T>(
+  path: string,
+  options: RequestOptions = {},
+): Promise<ApiResult<T>> {
+  beginServerRequest();
+  try {
+    return await executeApiRequest<T>(path, options);
+  } finally {
+    endServerRequest();
+  }
 }
 
 export const api = {
