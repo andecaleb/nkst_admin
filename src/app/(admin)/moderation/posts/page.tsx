@@ -361,6 +361,9 @@ export default function AllPostsPage() {
     try {
       await api.patch(`/posts/${post.id}/moderate`, { action: 'approve' });
       toast.success('Post approved', 'Now visible to its target audience.');
+      setPosts((prev) =>
+        prev.map((p) => (p.id === post.id ? { ...p, status: 'approved' } : p)),
+      );
       setPreviewPost(null);
       loadPosts();
     } catch (err) {
@@ -370,14 +373,18 @@ export default function AllPostsPage() {
 
   const handleReject = async (reason: string) => {
     if (!rejectTarget) return;
+    const targetId = rejectTarget.id;
     try {
-      await api.patch(`/posts/${rejectTarget.id}/moderate`, {
+      await api.patch(`/posts/${targetId}/moderate`, {
         action: 'reject',
         reason,
       });
       toast.success(
         'Post rejected',
         'A rejection message with your reason has been delivered to the author’s inbox.',
+      );
+      setPosts((prev) =>
+        prev.map((p) => (p.id === targetId ? { ...p, status: 'rejected' } : p)),
       );
       setPreviewPost(null);
       loadPosts();

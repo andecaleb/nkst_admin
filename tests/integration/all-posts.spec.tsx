@@ -337,4 +337,59 @@ describe('Integration: All Posts DataTable & Preview Moderation', () => {
       });
     });
   });
+
+  it('hides Approve and Reject buttons for rejected and approved posts, keeping only Preview, Delete, and status flag', async () => {
+    const user = userEvent.setup();
+    mockUseAuth.mockReturnValue({
+      isHqAdmin: false,
+      isChurchAdmin: true,
+      administeredChurchIds: ['church-ikorodu'],
+      scopedChurchId: 'church-ikorodu',
+    });
+
+    const rejectedPost: PostRecord = {
+      ...SAMPLE_POSTS[1],
+      id: 'post-rejected',
+      body: 'Unverified event flyer',
+      status: 'rejected',
+    };
+
+    vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
+      if (path === '/posts/admin/all') {
+        return {
+          data: [rejectedPost, SAMPLE_POSTS[1]],
+          meta: { page: 1, limit: 20, total: 2, totalPages: 1 },
+        };
+      }
+      return { data: [] };
+    });
+
+    render(
+      <ToastProvider>
+        <AllPostsPage />
+      </ToastProvider>,
+    );
+
+    await screen.findByText('Unverified event flyer');
+    await screen.findByText('Sunday thanksgiving was blessed');
+
+    // Rejected and Approved flags are visible in the Review column
+    expect(screen.getAllByText('Rejected').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Approved').length).toBeGreaterThanOrEqual(1);
+
+    // Approve and Reject buttons are hidden on all rows
+    expect(screen.queryByRole('button', { name: /^Approve$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Reject$/i })).not.toBeInTheDocument();
+
+    // Preview and Delete remain
+    expect(screen.getAllByRole('button', { name: /Preview/i })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: /Delete/i })).toHaveLength(2);
+
+    // Open Preview modal for the rejected post — Approve/Reject stay hidden there too
+    await user.click(screen.getAllByRole('button', { name: /Preview/i })[0]);
+    expect(await screen.findByText('Post Preview & Moderation')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Approve$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Reject$/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Delete Post$/ })).toBeInTheDocument();
+  });
 });
