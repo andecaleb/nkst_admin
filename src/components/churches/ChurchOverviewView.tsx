@@ -29,6 +29,8 @@ import {
   Trash2,
   History,
   Paperclip,
+  ChevronDown,
+  Search,
 } from 'lucide-react';
 import { api, ApiError } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
@@ -153,6 +155,8 @@ export function ChurchOverviewView({
   // Assign Admin & Deactivate modals (HQ only)
   const [adminOpen, setAdminOpen] = useState(false);
   const [adminMemberId, setAdminMemberId] = useState('');
+  const [adminDropdownOpen, setAdminDropdownOpen] = useState(false);
+  const [adminSearch, setAdminSearch] = useState('');
   const [deactivateOpen, setDeactivateOpen] = useState(false);
 
   const canReadMembers = isHqAdmin || isChurchAdmin || can('members.view');
@@ -381,6 +385,26 @@ export function ChurchOverviewView({
   const canEdit = Boolean(
     church && (isPlatformAdmin || administeredChurchIds.includes(church.id)),
   );
+
+  const selectedAdminMember = useMemo(
+    () => members.find((m) => m.id === adminMemberId) || null,
+    [members, adminMemberId],
+  );
+
+  const filteredAdminCandidates = useMemo(() => {
+    const q = adminSearch.trim().toLowerCase();
+    const sorted = [...members].sort((a, b) => {
+      if (a.verificationState === 'verified' && b.verificationState !== 'verified') return -1;
+      if (a.verificationState !== 'verified' && b.verificationState === 'verified') return 1;
+      return (a.fullName || '').localeCompare(b.fullName || '');
+    });
+    if (!q) return sorted;
+    return sorted.filter((m) =>
+      `${m.fullName || ''} ${m.phone || ''} ${m.churchPosition || ''} ${m.gender || ''}`
+        .toLowerCase()
+        .includes(q),
+    );
+  }, [members, adminSearch]);
 
   const openEditModal = () => {
     if (!church) return;
@@ -1239,25 +1263,163 @@ export function ChurchOverviewView({
       {/* Assign Sole Admin Modal */}
       <Modal
         open={adminOpen}
-        onClose={() => setAdminOpen(false)}
+        onClose={() => {
+          setAdminOpen(false);
+          setAdminDropdownOpen(false);
+        }}
         title="Assign Sole Church Admin"
-        description={`Assign a verified member UUID as the sole Church Admin for ${church.name}. Reassigning replaces the previous admin (CHR-04).`}
+        description={`Select a verified member as the sole Church Admin for ${church.name}. Reassigning replaces the previous admin (CHR-04).`}
       >
         <form onSubmit={handleAssignAdmin} className="space-y-4">
-          <div>
-            <FieldLabel required>Member UUID</FieldLabel>
-            <Input
-              value={adminMemberId}
-              onChange={(e) => setAdminMemberId(e.target.value)}
-              placeholder="UUID of the verified member"
-              required
-            />
+          <div className="relative">
+            <FieldLabel required>Select Church Member</FieldLabel>
+            <button
+              type="button"
+              aria-haspopup="listbox"
+              aria-expanded={adminDropdownOpen}
+              aria-label="Select Church Member"
+              onClick={() => setAdminDropdownOpen((o) => !o)}
+              className="mt-1 flex w-full items-center justify-between gap-3 rounded-lg border border-[#dad3c4] bg-white px-3 py-2 text-left text-xs hover:border-[#d48a1f] focus:border-[#d48a1f] focus:outline-none cursor-pointer"
+            >
+              {selectedAdminMember ? (
+                <div className="flex min-w-0 items-center gap-2.5">
+                  {selectedAdminMember.photoUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={selectedAdminMember.photoUrl}
+                      alt={selectedAdminMember.fullName}
+                      className="h-8 w-8 shrink-0 rounded-full object-cover ring-1 ring-[#d48a1f]/40"
+                    />
+                  ) : (
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#0a542d] text-[11px] font-bold text-white">
+                      {(selectedAdminMember.fullName || 'M')
+                        .split(' ')
+                        .map((p) => p[0])
+                        .filter(Boolean)
+                        .slice(0, 2)
+                        .join('')
+                        .toUpperCase()}
+                    </span>
+                  )}
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold text-[#16241b]">
+                      {selectedAdminMember.fullName}
+                      {selectedAdminMember.churchPosition
+                        ? ` · ${selectedAdminMember.churchPosition}`
+                        : ''}
+                    </p>
+                    <p className="truncate text-[11px] text-[#56635a]">
+                      {selectedAdminMember.phone || 'No phone'} ·{' '}
+                      {selectedAdminMember.gender
+                        ? formatEnumLabel(selectedAdminMember.gender)
+                        : '—'}
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <span className="text-[#869189]">Choose a member by name, phone, or title...</span>
+              )}
+              <ChevronDown
+                className={`h-4 w-4 shrink-0 text-[#56635a] transition-transform ${
+                  adminDropdownOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {adminDropdownOpen && (
+              <div className="mt-1.5 rounded-xl border border-[#dad3c4] bg-white shadow-lg overflow-hidden">
+                <div className="border-b border-[#ece7dc] p-2">
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#6c7870]" />
+                    <Input
+                      value={adminSearch}
+                      onChange={(e) => setAdminSearch(e.target.value)}
+                      placeholder="Search by name, phone, or title..."
+                      className="pl-8 py-1.5 text-xs"
+                    />
+                  </div>
+                </div>
+                <div
+                  role="listbox"
+                  aria-label="Church members list"
+                  className="max-h-60 overflow-y-auto divide-y divide-[#f2ede2]"
+                >
+                  {filteredAdminCandidates.length === 0 ? (
+                    <p className="p-3 text-center text-xs text-[#869189]">
+                      No matching members found in this congregation.
+                    </p>
+                  ) : (
+                    filteredAdminCandidates.map((m) => {
+                      const isSelected = m.id === adminMemberId;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          role="option"
+                          aria-selected={isSelected}
+                          onClick={() => {
+                            setAdminMemberId(m.id);
+                            setAdminDropdownOpen(false);
+                          }}
+                          className={`flex w-full items-center gap-3 px-3 py-2 text-left transition-colors cursor-pointer ${
+                            isSelected ? 'bg-[#fef6e6]' : 'hover:bg-[#faf7f0]'
+                          }`}
+                        >
+                          {m.photoUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={m.photoUrl}
+                              alt={m.fullName}
+                              className="h-9 w-9 shrink-0 rounded-full object-cover ring-1 ring-[#d48a1f]/40"
+                            />
+                          ) : (
+                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0a542d] text-xs font-bold text-white">
+                              {(m.fullName || 'M')
+                                .split(' ')
+                                .map((p) => p[0])
+                                .filter(Boolean)
+                                .slice(0, 2)
+                                .join('')
+                                .toUpperCase()}
+                            </span>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="truncate text-xs font-semibold text-[#16241b]">
+                                {m.fullName}
+                              </span>
+                              {m.churchPosition && (
+                                <Badge tone="gold">{m.churchPosition}</Badge>
+                              )}
+                              {m.verificationState === 'verified' && (
+                                <Badge tone="emerald">Verified</Badge>
+                              )}
+                            </div>
+                            <p className="mt-0.5 truncate text-[11px] text-[#56635a]">
+                              {m.phone || 'No phone'} ·{' '}
+                              {m.gender ? formatEnumLabel(m.gender) : '—'}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            )}
           </div>
           <div className="flex justify-end gap-2.5 pt-2">
-            <Button type="button" variant="ghost" onClick={() => setAdminOpen(false)}>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                setAdminOpen(false);
+                setAdminDropdownOpen(false);
+              }}
+            >
               Cancel
             </Button>
-            <Button type="submit" variant="primary" loading={submitting}>
+            <Button type="submit" variant="primary" loading={submitting} disabled={!adminMemberId}>
               Assign Church Admin
             </Button>
           </div>

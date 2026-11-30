@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ChurchesPage from '@/app/(admin)/churches/page';
 import { ChurchOverviewView } from '@/components/churches/ChurchOverviewView';
@@ -254,5 +254,78 @@ describe('Integration: Churches Page Scoping (Church Admin vs HQ Admin)', () => 
     await user.click(screen.getByRole('button', { name: /^Delete$/i }));
     await user.click(screen.getByRole('button', { name: /Confirm Delete/i }));
     expect(deleteSpy).toHaveBeenCalledWith('/posts/post-1');
+  });
+
+  it('shows searchable member dropdown with name, phone, gender/title, and avatar in Assign Sole Church Admin modal', async () => {
+    const user = userEvent.setup();
+    mockUseAuth.mockReturnValue({
+      isHqAdmin: true,
+      isPlatformAdmin: true,
+      isChurchAdmin: false,
+      can: () => false,
+      administeredChurchIds: [],
+      scopedChurchId: undefined,
+    });
+
+    vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
+      if (path === '/churches/church-ikorodu') return { data: IKORODU_DETAIL };
+      if (path === '/branches/church-ikorodu/positions') return { data: IKORODU_POSITIONS };
+      if (path === '/members') {
+        return {
+          data: [
+            {
+              id: '11111111-1111-4111-8111-111111111111',
+              fullName: 'Elder Terfa Tarka',
+              phone: '+2348031234567',
+              gender: 'male',
+              churchPosition: 'Elder',
+              photoUrl: 'https://cdn.nkst.org/terfa.jpg',
+              churchId: 'church-ikorodu',
+              verificationState: 'verified',
+            },
+            {
+              id: '22222222-2222-4222-8222-222222222222',
+              fullName: 'Deaconess Dooshima Tarkaa',
+              phone: '+2348099988776',
+              gender: 'female',
+              churchPosition: 'Deaconess',
+              churchId: 'church-ikorodu',
+              verificationState: 'verified',
+            },
+          ],
+        };
+      }
+      return { data: [] };
+    });
+
+    const patchSpy = vi.spyOn(api, 'patch').mockResolvedValueOnce({ data: {} });
+
+    render(
+      <ToastProvider>
+        <ChurchOverviewView churchId="church-ikorodu" />
+      </ToastProvider>,
+    );
+
+    await screen.findByText('NKST Church Ikorodu');
+    await user.click(screen.getByRole('button', { name: /Assign Admin/i }));
+    expect(await screen.findByText('Assign Sole Church Admin')).toBeInTheDocument();
+
+    // Open member dropdown
+    await user.click(screen.getByRole('button', { name: /Select Church Member/i }));
+    const listbox = screen.getByRole('listbox', { name: 'Church members list' });
+    expect(within(listbox).getByText('Elder Terfa Tarka')).toBeInTheDocument();
+    expect(within(listbox).getByText(/\+2348031234567 · Male/)).toBeInTheDocument();
+    expect(within(listbox).getByText(/\+2348099988776 · Female/)).toBeInTheDocument();
+    expect(within(listbox).getByAltText('Elder Terfa Tarka')).toHaveAttribute(
+      'src',
+      'https://cdn.nkst.org/terfa.jpg',
+    );
+
+    await user.click(within(listbox).getByRole('option', { name: /Deaconess Dooshima Tarkaa/i }));
+    await user.click(screen.getByRole('button', { name: /Assign Church Admin/i }));
+
+    expect(patchSpy).toHaveBeenCalledWith('/churches/church-ikorodu/admin', {
+      memberId: '22222222-2222-4222-8222-222222222222',
+    });
   });
 });
