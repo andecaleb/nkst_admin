@@ -50,4 +50,26 @@ describe('positions-utils', () => {
     const eligible = filterEligibleAssignees(members, holders);
     expect(eligible.map((m) => m.id)).toEqual(['m1', 'm3']);
   });
+
+  it('handles nested holder.member shape from backend API', () => {
+    const members = [
+      { id: 'm1', fullName: 'Aondowase Orngu' },
+      { id: 'm2', fullName: 'Dooshima Tarkaa' },
+    ] as MemberProfile[];
+
+    const nestedHolders: BranchPositionHolder[] = [
+      {
+        assignmentId: 'a1',
+        startedAt: '2026-01-01T00:00:00Z',
+        member: {
+          id: 'm2',
+          firstName: 'Dooshima',
+          surname: 'Tarkaa',
+          photoUrl: null,
+        },
+      },
+    ];
+
+    expect(filterEligibleAssignees(members, nestedHolders).map((m) => m.id)).toEqual(['m1']);
+  });
 });

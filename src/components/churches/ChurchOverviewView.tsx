@@ -47,7 +47,7 @@ import {
   formatNgn,
   isValidUuid,
 } from '@/lib/format';
-import { formatBranchCapacityLabel } from '@/lib/positions-utils';
+import { formatBranchCapacityLabel, getHolderFullName } from '@/lib/positions-utils';
 import { RESOURCE_CATEGORY_LABELS } from '@/types/api';
 import type {
   AlbumRecord,
@@ -664,7 +664,7 @@ export function ChurchOverviewView({
                             className="flex items-center justify-between gap-2 rounded-lg border border-[#e4dfd3] bg-[#faf7f0] px-3 py-2 text-xs"
                           >
                             <span className="font-semibold text-[#16241b]">
-                              {holder.fullName}
+                              {getHolderFullName(holder)}
                             </span>
                             <span className="text-[11px] text-[#56635a]">
                               Since {formatDate(holder.startedAt)}

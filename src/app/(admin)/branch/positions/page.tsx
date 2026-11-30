@@ -29,6 +29,8 @@ import {
   filterEligibleAssignees,
   formatBranchCapacityLabel,
   formatFullCapacityCaption,
+  getHolderFullName,
+  getHolderPhotoUrl,
 } from '@/lib/positions-utils';
 import type {
   BranchPositionHolder,
@@ -161,7 +163,7 @@ export default function BranchPositionsPage() {
       await api.delete(`/branch/positions/assignments/${removeTarget.holder.assignmentId}`);
       toast.success(
         'Holder removed',
-        `${removeTarget.holder.fullName} was unassigned from ${removeTarget.positionTitle}.`,
+        `${getHolderFullName(removeTarget.holder)} was unassigned from ${removeTarget.positionTitle}.`,
       );
       setRemoveTarget(null);
       loadPositions();
@@ -237,27 +239,30 @@ export default function BranchPositionsPage() {
                     <p className="text-xs italic text-[#869189]">No member currently assigned.</p>
                   ) : (
                     <ul className="space-y-2">
-                      {pos.holders.map((holder) => (
+                      {pos.holders.map((holder) => {
+                        const holderName = getHolderFullName(holder);
+                        const holderPhoto = getHolderPhotoUrl(holder);
+                        return (
                         <li
                           key={holder.assignmentId}
                           className="flex items-center justify-between gap-3 rounded-lg border border-[#e4dfd3] bg-[#faf7f0] px-3 py-2"
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
-                            {holder.photoUrl ? (
+                            {holderPhoto ? (
                               // eslint-disable-next-line @next/next/no-img-element
                               <img
-                                src={holder.photoUrl}
-                                alt={holder.fullName}
+                                src={holderPhoto}
+                                alt={holderName}
                                 className="h-8 w-8 rounded-full object-cover border border-[#e4dfd3]"
                               />
                             ) : (
                               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#0a542d] text-xs font-semibold text-white">
-                                {holder.fullName.slice(0, 2).toUpperCase()}
+                                {holderName.slice(0, 2).toUpperCase()}
                               </div>
                             )}
                             <div className="min-w-0">
                               <p className="truncate text-xs font-semibold text-[#16241b]">
-                                {holder.fullName}
+                                {holderName}
                               </p>
                               <p className="text-[11px] text-[#56635a]">
                                 Since {formatDate(holder.startedAt)}
@@ -277,7 +282,8 @@ export default function BranchPositionsPage() {
                             Remove
                           </Button>
                         </li>
-                      ))}
+                        );
+                      })}
                     </ul>
                   )}
                 </div>
@@ -401,7 +407,11 @@ export default function BranchPositionsPage() {
         open={Boolean(removeTarget)}
         onClose={() => setRemoveTarget(null)}
         title="Remove Position Holder"
-        description={`End ${removeTarget?.holder.fullName}'s active assignment as ${removeTarget?.positionTitle}? Historical records are preserved and permissions granted through this position are revoked immediately.`}
+        description={
+          removeTarget
+            ? `End ${getHolderFullName(removeTarget.holder)}'s active assignment as ${removeTarget.positionTitle}? Historical records are preserved and permissions granted through this position are revoked immediately.`
+            : undefined
+        }
       >
         <div className="space-y-4">
           {removeError && (

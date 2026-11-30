@@ -25,10 +25,34 @@ export function formatFullCapacityCaption(filled: number, maxSeats: number | nul
   return `All seats filled (${filled}/${maxSeats}). Remove a current holder before assigning another member.`;
 }
 
+export function getHolderMemberId(holder: BranchPositionHolder): string {
+  return holder.memberId || holder.member?.id || '';
+}
+
+export function getHolderFullName(holder: BranchPositionHolder): string {
+  if (holder.fullName && holder.fullName.trim()) return holder.fullName.trim();
+  if (holder.member?.fullName && holder.member.fullName.trim()) {
+    return holder.member.fullName.trim();
+  }
+  const composed = [
+    holder.member?.firstName,
+    holder.member?.middleName,
+    holder.member?.surname,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .trim();
+  return composed || 'Member';
+}
+
+export function getHolderPhotoUrl(holder: BranchPositionHolder): string | null | undefined {
+  return holder.photoUrl ?? holder.member?.photoUrl;
+}
+
 export function filterEligibleAssignees(
   members: MemberProfile[],
   holders: BranchPositionHolder[],
 ): MemberProfile[] {
-  const holderIds = new Set(holders.map((h) => h.memberId));
+  const holderIds = new Set(holders.map(getHolderMemberId).filter(Boolean));
   return members.filter((m) => !holderIds.has(m.id));
 }

@@ -193,10 +193,19 @@ export interface HqPositionRecord {
 
 export interface BranchPositionHolder {
   assignmentId: string;
-  memberId: string;
-  fullName: string;
-  photoUrl?: string | null;
   startedAt: string;
+  memberId?: string;
+  fullName?: string;
+  photoUrl?: string | null;
+  member?: {
+    id: string;
+    firstName: string;
+    middleName?: string | null;
+    surname: string;
+    fullName?: string;
+    email?: string;
+    photoUrl?: string | null;
+  };
 }
 
 export interface BranchPositionRecord {
