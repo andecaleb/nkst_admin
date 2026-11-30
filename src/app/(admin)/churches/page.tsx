@@ -32,6 +32,7 @@ import {
 } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/toast';
 import { formatEnumLabel } from '@/lib/format';
+import { ChurchOverviewView } from '@/components/churches/ChurchOverviewView';
 import type {
   AdminCounts,
   ChurchMapPin,
@@ -44,7 +45,7 @@ import type {
 type SortKey = 'name' | 'state' | 'lga' | 'members' | 'status';
 
 export default function ChurchesPage() {
-  const { isPlatformAdmin, administeredChurchIds } = useAuth();
+  const { isHqAdmin, isPlatformAdmin, administeredChurchIds, scopedChurchId } = useAuth();
   const toast = useToast();
 
   const [view, setView] = useState<'table' | 'map'>('table');
@@ -107,6 +108,10 @@ export default function ChurchesPage() {
   }, []);
 
   const loadChurches = useCallback(async () => {
+    if (!isHqAdmin) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const [listRes, pinsRes, countsRes] = await Promise.all([
@@ -158,11 +163,23 @@ export default function ChurchesPage() {
     } finally {
       setLoading(false);
     }
-  }, [search, stateFilter, lgaFilter, statusFilter, page, isPlatformAdmin, administeredChurchIds, toast]);
+  }, [
+    isHqAdmin,
+    search,
+    stateFilter,
+    lgaFilter,
+    statusFilter,
+    page,
+    isPlatformAdmin,
+    administeredChurchIds,
+    toast,
+  ]);
 
   useEffect(() => {
-    loadLocations();
-  }, [loadLocations]);
+    if (isHqAdmin) {
+      loadLocations();
+    }
+  }, [isHqAdmin, loadLocations]);
 
   useEffect(() => {
     loadChurches();
@@ -257,6 +274,12 @@ export default function ChurchesPage() {
       setSubmitting(false);
     }
   };
+
+  // Non-HQ Church Admins / Branch Leaders see their own congregation's full overview,
+  // leadership (pastors & officers), and member demographics directly.
+  if (!isHqAdmin && scopedChurchId) {
+    return <ChurchOverviewView churchId={scopedChurchId} isMyChurchLanding />;
+  }
 
   return (
     <div className="space-y-6">
