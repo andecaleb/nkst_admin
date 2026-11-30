@@ -64,7 +64,8 @@ describe('Integration: All Posts DataTable & Preview Moderation', () => {
     vi.restoreAllMocks();
   });
 
-  it('shows all church posts in a DataTable with author links, Review status, conditional Approve/Reject, and Delete on all rows', async () => {
+  it('shows all church posts in a DataTable, opens inline author modal without navigating, and shows Delete on all rows', async () => {
+    const user = userEvent.setup();
     mockUseAuth.mockReturnValue({
       isHqAdmin: false,
       isChurchAdmin: true,
@@ -77,6 +78,27 @@ describe('Integration: All Posts DataTable & Preview Moderation', () => {
         return {
           data: SAMPLE_POSTS,
           meta: { page: 1, limit: 20, total: 2, totalPages: 1 },
+        };
+      }
+      if (path === '/members/author-1') {
+        return {
+          data: {
+            profile: {
+              id: 'author-1',
+              firstName: 'Terfa',
+              surname: 'Tarka',
+              fullName: 'Terfa Tarka',
+              email: 'terfa@nkst.org.ng',
+              phone: '+2348031234567',
+              gender: 'male',
+              churchId: 'church-ikorodu',
+              church: { id: 'church-ikorodu', name: 'NKST Church Ikorodu' },
+              verificationState: 'verified',
+              isVerified: true,
+              verificationBadge: 'Verified',
+              profileVisibility: 'public',
+            },
+          },
         };
       }
       return { data: [] };
@@ -92,10 +114,6 @@ describe('Integration: All Posts DataTable & Preview Moderation', () => {
     expect(screen.getByText('Choir practice holds Saturday 4pm')).toBeInTheDocument();
     expect(screen.getByText('Sunday thanksgiving was blessed')).toBeInTheDocument();
 
-    // Author links point to /members?memberId=...
-    const authorLink = screen.getByRole('link', { name: /Terfa Tarka/i });
-    expect(authorLink).toHaveAttribute('href', '/members?memberId=author-1');
-
     // Review badges: Pending & Approved (not repeated in Church column since non-HQ)
     expect(screen.queryByRole('columnheader', { name: 'Church' })).not.toBeInTheDocument();
     expect(screen.getAllByText('Pending').length).toBeGreaterThanOrEqual(1);
@@ -105,6 +123,13 @@ describe('Integration: All Posts DataTable & Preview Moderation', () => {
     expect(screen.getAllByRole('button', { name: /^Approve$/i })).toHaveLength(1);
     expect(screen.getAllByRole('button', { name: /^Reject$/i })).toHaveLength(1);
     expect(screen.getAllByRole('button', { name: /Delete post/i })).toHaveLength(2);
+
+    // Clicking author button loads and opens inline Member Information modal without leaving All Posts
+    await user.click(screen.getByRole('button', { name: /Terfa Tarka/i }));
+    expect(
+      await screen.findByText('Author profile details loaded without leaving All Posts.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('terfa@nkst.org.ng')).toBeInTheDocument();
   });
 
   it('shows the Church column and Church filter for Super Admin (isHqAdmin)', async () => {

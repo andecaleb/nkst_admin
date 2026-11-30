@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
 import {
   FileCheck2,
   CheckCircle2,
@@ -13,10 +12,11 @@ import {
   Eye,
   Trash2,
   Search,
-  ExternalLink,
+  User,
   ChevronLeft,
   ChevronRight,
   Building2,
+  EyeOff,
 } from 'lucide-react';
 import { api, ApiError } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
@@ -34,9 +34,11 @@ import {
   statusTone,
 } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/toast';
-import { formatDateTime, formatEnumLabel } from '@/lib/format';
+import { formatDate, formatDateTime, formatEnumLabel } from '@/lib/format';
 import type {
   ChurchRecord,
+  MemberProfile,
+  MemberRoleAssignment,
   ModerationActionEntry,
   PaginationMeta,
   PostCategory,
@@ -44,6 +46,15 @@ import type {
   PostStatus,
   PostType,
 } from '@/types/api';
+
+interface MemberDetailResponse {
+  profile: MemberProfile;
+  community?: {
+    posts?: unknown[];
+    groups?: Array<{ id: string; name: string }>;
+    resources?: unknown[];
+  };
+}
 
 const REVIEW_BADGE_LABEL: Record<PostStatus, string> = {
   pending_review: 'Pending',
@@ -94,6 +105,12 @@ export default function AllPostsPage() {
   const [correctionTarget, setCorrectionTarget] = useState<PostRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<PostRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  // Inline Author Profile Modal (stays on All Posts page)
+  const [authorModalOpen, setAuthorModalOpen] = useState(false);
+  const [loadingAuthor, setLoadingAuthor] = useState(false);
+  const [authorDetail, setAuthorDetail] = useState<MemberDetailResponse | null>(null);
+  const [authorRoles, setAuthorRoles] = useState<MemberRoleAssignment[]>([]);
 
   const loadChurches = useCallback(async () => {
     if (!isHqAdmin) return;
@@ -195,6 +212,31 @@ export default function AllPostsPage() {
   useEffect(() => {
     loadPosts();
   }, [loadPosts]);
+
+  const openAuthorModal = async (authorId: string) => {
+    setAuthorModalOpen(true);
+    setLoadingAuthor(true);
+    setAuthorDetail(null);
+    setAuthorRoles([]);
+    try {
+      const [profileRes, rolesRes] = await Promise.all([
+        api.get<MemberDetailResponse>(`/members/${authorId}`),
+        api
+          .get<MemberRoleAssignment[]>(`/roles/member/${authorId}`)
+          .catch(() => ({ data: [] as MemberRoleAssignment[] })),
+      ]);
+      setAuthorDetail(profileRes.data);
+      setAuthorRoles(Array.isArray(rolesRes.data) ? rolesRes.data : []);
+    } catch (err) {
+      setAuthorModalOpen(false);
+      toast.error(
+        'Failed to load member details',
+        err instanceof ApiError ? err.message : undefined,
+      );
+    } finally {
+      setLoadingAuthor(false);
+    }
+  };
 
   const openPreview = async (post: PostRecord) => {
     setPreviewPost(post);
@@ -406,14 +448,15 @@ export default function AllPostsPage() {
                       <td className="px-4 py-3.5 font-mono text-[#56635a]">{serialNo}</td>
 
                       <td className="px-4 py-3.5 whitespace-nowrap">
-                        <Link
-                          href={`/members?memberId=${post.authorId}`}
-                          className="inline-flex items-center gap-1 font-semibold text-[#063b20] hover:text-[#0a542d] hover:underline"
-                          title="Inspect author profile"
+                        <button
+                          type="button"
+                          onClick={() => openAuthorModal(post.authorId)}
+                          className="inline-flex items-center gap-1 font-semibold text-[#063b20] hover:text-[#0a542d] hover:underline cursor-pointer"
+                          title="View author details"
                         >
+                          <User className="h-3.5 w-3.5 text-[#d48a1f]" />
                           {authorName}
-                          <ExternalLink className="h-3 w-3 text-[#d48a1f]" />
-                        </Link>
+                        </button>
                       </td>
 
                       {isHqAdmin && (
@@ -550,13 +593,14 @@ export default function AllPostsPage() {
           <div className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e4dfd3] pb-3">
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <Link
-                  href={`/members?memberId=${previewPost.authorId}`}
-                  className="inline-flex items-center gap-1 font-bold text-[#063b20] hover:underline"
+                <button
+                  type="button"
+                  onClick={() => openAuthorModal(previewPost.authorId)}
+                  className="inline-flex items-center gap-1 font-bold text-[#063b20] hover:underline cursor-pointer"
                 >
+                  <User className="h-3.5 w-3.5 text-[#d48a1f]" />
                   {previewPost.author?.fullName || previewPost.authorId}
-                  <ExternalLink className="h-3 w-3 text-[#d48a1f]" />
-                </Link>
+                </button>
                 {(previewPost.church?.name || previewPost.author?.church?.name) && (
                   <Badge tone="neutral">
                     {previewPost.church?.name || previewPost.author?.church?.name}
@@ -729,6 +773,100 @@ export default function AllPostsPage() {
             Delete Post
           </Button>
         </div>
+      </Modal>
+
+      {/* Inline Author Profile Modal (stays on All Posts page) */}
+      <Modal
+        open={authorModalOpen}
+        onClose={() => setAuthorModalOpen(false)}
+        title={authorDetail?.profile.fullName || 'Member Information'}
+        description="Author profile details loaded without leaving All Posts."
+        maxWidth="max-w-xl"
+      >
+        {loadingAuthor || !authorDetail ? (
+          <LoadingRows count={3} />
+        ) : (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2 border-b border-[#e4dfd3] pb-3">
+              <Badge tone={statusTone(authorDetail.profile.verificationState)}>
+                {formatEnumLabel(authorDetail.profile.verificationState)}
+              </Badge>
+              <Badge
+                tone={authorDetail.profile.profileVisibility === 'private' ? 'amber' : 'neutral'}
+              >
+                {authorDetail.profile.profileVisibility === 'private' ? (
+                  <EyeOff className="h-3 w-3" />
+                ) : (
+                  <Eye className="h-3 w-3" />
+                )}
+                {formatEnumLabel(authorDetail.profile.profileVisibility)} Profile
+              </Badge>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2 text-xs">
+              <div>
+                <p className="text-[#56635a]">Congregation</p>
+                <p className="mt-0.5 font-semibold text-[#16241b]">
+                  {authorDetail.profile.church?.name || authorDetail.profile.churchId}
+                </p>
+              </div>
+              <div>
+                <p className="text-[#56635a]">Email</p>
+                <p className="mt-0.5 font-medium text-[#16241b]">
+                  {authorDetail.profile.email || 'Masked (Private)'}
+                </p>
+              </div>
+              <div>
+                <p className="text-[#56635a]">Phone</p>
+                <p className="mt-0.5 font-medium text-[#16241b]">
+                  {authorDetail.profile.phone || 'Masked (Private)'}
+                </p>
+              </div>
+              <div>
+                <p className="text-[#56635a]">Gender &amp; Date of Birth</p>
+                <p className="mt-0.5 font-medium text-[#16241b]">
+                  {formatEnumLabel(authorDetail.profile.gender)} ·{' '}
+                  {authorDetail.profile.dateOfBirth
+                    ? formatDate(authorDetail.profile.dateOfBirth)
+                    : 'Masked'}
+                </p>
+              </div>
+              <div className="sm:col-span-2">
+                <p className="text-[#56635a]">Location</p>
+                <p className="mt-0.5 font-medium text-[#16241b]">
+                  {[
+                    authorDetail.profile.residentialLocation,
+                    authorDetail.profile.lga,
+                    authorDetail.profile.state,
+                  ]
+                    .filter(Boolean)
+                    .join(', ') || '—'}
+                </p>
+              </div>
+            </div>
+
+            {authorRoles.length > 0 && (
+              <div className="border-t border-[#e4dfd3] pt-3 space-y-2">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#56635a]">
+                  Role Assignments
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {authorRoles.map((r) => (
+                    <Badge key={r.id} tone="gold">
+                      {r.role?.name}
+                    </Badge>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex justify-end border-t border-[#e4dfd3] pt-3">
+              <Button variant="secondary" size="sm" onClick={() => setAuthorModalOpen(false)}>
+                Close
+              </Button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );
