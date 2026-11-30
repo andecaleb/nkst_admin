@@ -31,6 +31,8 @@ import {
   Paperclip,
   ChevronDown,
   Search,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { api, ApiError } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
@@ -91,6 +93,115 @@ const POST_STATUS_LABEL: Record<PostStatus, string> = {
   removed: 'Removed',
 };
 
+const PAGE_SIZE_OPTIONS = [10, 20, 30, 50] as const;
+
+function paginateList<T>(items: T[], page: number, pageSize: number) {
+  const total = items.length;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const safePage = Math.min(Math.max(1, page), totalPages);
+  const start = (safePage - 1) * pageSize;
+  return {
+    items: items.slice(start, start + pageSize),
+    page: safePage,
+    totalPages,
+    total,
+  };
+}
+
+function TabToolbar({
+  tabLabel,
+  sortValue,
+  sortOptions,
+  onSortChange,
+  pageSize,
+  onPageSizeChange,
+  total,
+}: {
+  tabLabel: string;
+  sortValue: string;
+  sortOptions: ReadonlyArray<{ value: string; label: string }>;
+  onSortChange: (val: string) => void;
+  pageSize: number;
+  onPageSizeChange: (size: number) => void;
+  total: number;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#e4dfd3] bg-white px-4 py-2.5">
+      <span className="text-xs font-medium text-[#56635a]">
+        Showing <strong className="text-[#16241b]">{total}</strong> {tabLabel}
+      </span>
+      <div className="flex flex-wrap items-center gap-2">
+        <Select
+          aria-label={`Sort ${tabLabel}`}
+          value={sortValue}
+          onChange={(e) => onSortChange(e.target.value)}
+          className="w-48 py-1.5 text-xs"
+        >
+          {sortOptions.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </Select>
+        <Select
+          aria-label={`${tabLabel} per page`}
+          value={String(pageSize)}
+          onChange={(e) => onPageSizeChange(Number(e.target.value))}
+          className="w-32 py-1.5 text-xs"
+        >
+          {PAGE_SIZE_OPTIONS.map((size) => (
+            <option key={size} value={size}>
+              {size} / page
+            </option>
+          ))}
+        </Select>
+      </div>
+    </div>
+  );
+}
+
+function TabPaginationFooter({
+  page,
+  totalPages,
+  total,
+  onPageChange,
+}: {
+  page: number;
+  totalPages: number;
+  total: number;
+  onPageChange: (nextPage: number) => void;
+}) {
+  if (total === 0) return null;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e4dfd3] bg-[#faf7f0] px-4 py-2.5 text-xs">
+      <span className="text-[#56635a]">
+        Page <strong className="text-[#16241b]">{page}</strong> of{' '}
+        <strong className="text-[#16241b]">{totalPages}</strong> ({total} total)
+      </span>
+      <div className="flex items-center gap-2">
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={page <= 1}
+          onClick={() => onPageChange(Math.max(1, page - 1))}
+        >
+          <ChevronLeft className="h-3.5 w-3.5" />
+          Previous
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={page >= totalPages}
+          onClick={() => onPageChange(Math.min(totalPages, page + 1))}
+        >
+          Next
+          <ChevronRight className="h-3.5 w-3.5" />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 type DetailTab = 'leadership' | 'demographics' | 'posts' | 'gallery' | 'resources' | 'groups';
 
 function computeAge(dob?: string): number | null {
@@ -125,6 +236,43 @@ export function ChurchOverviewView({
   const [locations, setLocations] = useState<NigerianLocation[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<DetailTab>('leadership');
+
+  // Per-tab pagination (10, 20, 30, 50) and sorting
+  const [tabPage, setTabPage] = useState<Record<DetailTab, number>>({
+    leadership: 1,
+    demographics: 1,
+    posts: 1,
+    gallery: 1,
+    resources: 1,
+    groups: 1,
+  });
+  const [tabPageSize, setTabPageSize] = useState<Record<DetailTab, number>>({
+    leadership: 10,
+    demographics: 10,
+    posts: 10,
+    gallery: 10,
+    resources: 10,
+    groups: 10,
+  });
+  const [tabSort, setTabSort] = useState<Record<DetailTab, string>>({
+    leadership: 'title_asc',
+    demographics: 'name_asc',
+    posts: 'date_desc',
+    gallery: 'date_desc',
+    resources: 'title_asc',
+    groups: 'name_asc',
+  });
+
+  const setCurrentTabPage = (tab: DetailTab, next: number) =>
+    setTabPage((prev) => ({ ...prev, [tab]: next }));
+  const setCurrentTabPageSize = (tab: DetailTab, size: number) => {
+    setTabPageSize((prev) => ({ ...prev, [tab]: size }));
+    setTabPage((prev) => ({ ...prev, [tab]: 1 }));
+  };
+  const setCurrentTabSort = (tab: DetailTab, sort: string) => {
+    setTabSort((prev) => ({ ...prev, [tab]: sort }));
+    setTabPage((prev) => ({ ...prev, [tab]: 1 }));
+  };
 
   // Post preview, flag, moderate & delete modals
   const [previewPost, setPreviewPost] = useState<PostRecord | null>(null);
@@ -405,6 +553,102 @@ export function ChurchOverviewView({
         .includes(q),
     );
   }, [members, adminSearch]);
+
+  const pagedPositions = useMemo(() => {
+    const sorted = [...positions].sort((a, b) => {
+      switch (tabSort.leadership) {
+        case 'title_desc':
+          return b.title.localeCompare(a.title);
+        case 'filled_desc':
+          return b.filled - a.filled;
+        case 'filled_asc':
+          return a.filled - b.filled;
+        default:
+          return a.title.localeCompare(b.title);
+      }
+    });
+    return paginateList(sorted, tabPage.leadership, tabPageSize.leadership);
+  }, [positions, tabSort.leadership, tabPage.leadership, tabPageSize.leadership]);
+
+  const pagedMembers = useMemo(() => {
+    const sorted = [...members].sort((a, b) => {
+      switch (tabSort.demographics) {
+        case 'name_desc':
+          return (b.fullName || '').localeCompare(a.fullName || '');
+        case 'status_asc':
+          return (a.verificationState || '').localeCompare(b.verificationState || '');
+        case 'gender_asc':
+          return (a.gender || '').localeCompare(b.gender || '');
+        default:
+          return (a.fullName || '').localeCompare(b.fullName || '');
+      }
+    });
+    return paginateList(sorted, tabPage.demographics, tabPageSize.demographics);
+  }, [members, tabSort.demographics, tabPage.demographics, tabPageSize.demographics]);
+
+  const pagedPosts = useMemo(() => {
+    const sorted = [...churchPosts].sort((a, b) => {
+      switch (tabSort.posts) {
+        case 'date_asc':
+          return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+        case 'status_asc':
+          return a.status.localeCompare(b.status);
+        case 'author_asc':
+          return (a.author?.fullName || '').localeCompare(b.author?.fullName || '');
+        default:
+          return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      }
+    });
+    return paginateList(sorted, tabPage.posts, tabPageSize.posts);
+  }, [churchPosts, tabSort.posts, tabPage.posts, tabPageSize.posts]);
+
+  const pagedGallery = useMemo(() => {
+    const list = church?.galleryPreview ?? [];
+    const sorted = [...list].sort((a, b) => {
+      switch (tabSort.gallery) {
+        case 'date_asc':
+          return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+        case 'caption_asc':
+          return (a.caption || '').localeCompare(b.caption || '');
+        default:
+          return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      }
+    });
+    return paginateList(sorted, tabPage.gallery, tabPageSize.gallery);
+  }, [church?.galleryPreview, tabSort.gallery, tabPage.gallery, tabPageSize.gallery]);
+
+  const pagedResources = useMemo(() => {
+    const list = church?.recentResources ?? [];
+    const sorted = [...list].sort((a, b) => {
+      switch (tabSort.resources) {
+        case 'title_desc':
+          return b.title.localeCompare(a.title);
+        case 'category_asc':
+          return a.category.localeCompare(b.category);
+        case 'price_desc':
+          return Number(b.price ?? 0) - Number(a.price ?? 0);
+        default:
+          return a.title.localeCompare(b.title);
+      }
+    });
+    return paginateList(sorted, tabPage.resources, tabPageSize.resources);
+  }, [church?.recentResources, tabSort.resources, tabPage.resources, tabPageSize.resources]);
+
+  const pagedGroups = useMemo(() => {
+    const sorted = [...groups].sort((a, b) => {
+      switch (tabSort.groups) {
+        case 'name_desc':
+          return b.name.localeCompare(a.name);
+        case 'visibility_asc':
+          return a.visibility.localeCompare(b.visibility);
+        case 'join_asc':
+          return a.joinMode.localeCompare(b.joinMode);
+        default:
+          return a.name.localeCompare(b.name);
+      }
+    });
+    return paginateList(sorted, tabPage.groups, tabPageSize.groups);
+  }, [groups, tabSort.groups, tabPage.groups, tabPageSize.groups]);
 
   const openEditModal = () => {
     if (!church) return;
@@ -809,42 +1053,64 @@ export function ChurchOverviewView({
                 }
               />
             ) : (
-              <div className="grid gap-4 md:grid-cols-2">
-                {positions.map((pos) => (
-                  <Card key={pos.id} className="p-5 space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <h3 className="text-sm font-bold text-[#063b20]">{pos.title}</h3>
-                        <p className="text-xs text-[#56635a]">{pos.description}</p>
+              <div className="space-y-4">
+                <TabToolbar
+                  tabLabel="positions"
+                  sortValue={tabSort.leadership}
+                  sortOptions={[
+                    { value: 'title_asc', label: 'Sort: Title (A–Z)' },
+                    { value: 'title_desc', label: 'Sort: Title (Z–A)' },
+                    { value: 'filled_desc', label: 'Sort: Most Assigned' },
+                    { value: 'filled_asc', label: 'Sort: Least Assigned' },
+                  ]}
+                  onSortChange={(val) => setCurrentTabSort('leadership', val)}
+                  pageSize={tabPageSize.leadership}
+                  onPageSizeChange={(sz) => setCurrentTabPageSize('leadership', sz)}
+                  total={pagedPositions.total}
+                />
+                <div className="grid gap-4 md:grid-cols-2">
+                  {pagedPositions.items.map((pos) => (
+                    <Card key={pos.id} className="p-5 space-y-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <h3 className="text-sm font-bold text-[#063b20]">{pos.title}</h3>
+                          <p className="text-xs text-[#56635a]">{pos.description}</p>
+                        </div>
+                        <Badge tone={pos.isFull ? 'amber' : 'emerald'}>
+                          {formatBranchCapacityLabel(pos.filled, pos.maxSeats)}
+                        </Badge>
                       </div>
-                      <Badge tone={pos.isFull ? 'amber' : 'emerald'}>
-                        {formatBranchCapacityLabel(pos.filled, pos.maxSeats)}
-                      </Badge>
-                    </div>
 
-                    {pos.holders.length === 0 ? (
-                      <p className="text-xs italic text-[#869189] border-t border-[#ece7dc] pt-2.5">
-                        Vacant — no member currently assigned.
-                      </p>
-                    ) : (
-                      <ul className="space-y-2 border-t border-[#ece7dc] pt-2.5">
-                        {pos.holders.map((holder) => (
-                          <li
-                            key={holder.assignmentId}
-                            className="flex items-center justify-between gap-2 rounded-lg border border-[#e4dfd3] bg-[#faf7f0] px-3 py-2 text-xs"
-                          >
-                            <span className="font-semibold text-[#16241b]">
-                              {getHolderFullName(holder)}
-                            </span>
-                            <span className="text-[11px] text-[#56635a]">
-                              Since {formatDate(holder.startedAt)}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </Card>
-                ))}
+                      {pos.holders.length === 0 ? (
+                        <p className="text-xs italic text-[#869189] border-t border-[#ece7dc] pt-2.5">
+                          Vacant — no member currently assigned.
+                        </p>
+                      ) : (
+                        <ul className="space-y-2 border-t border-[#ece7dc] pt-2.5">
+                          {pos.holders.map((holder) => (
+                            <li
+                              key={holder.assignmentId}
+                              className="flex items-center justify-between gap-2 rounded-lg border border-[#e4dfd3] bg-[#faf7f0] px-3 py-2 text-xs"
+                            >
+                              <span className="font-semibold text-[#16241b]">
+                                {getHolderFullName(holder)}
+                              </span>
+                              <span className="text-[11px] text-[#56635a]">
+                                Since {formatDate(holder.startedAt)}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </Card>
+                  ))}
+                </div>
+                <TabPaginationFooter
+                  page={pagedPositions.page}
+                  totalPages={pagedPositions.totalPages}
+                  total={pagedPositions.total}
+                  onPageChange={(p) => setCurrentTabPage('leadership', p)}
+                />
               </div>
             )}
           </div>
@@ -859,165 +1125,244 @@ export function ChurchOverviewView({
               description="Members affiliated with this congregation will populate gender, verification, and age group breakdowns."
             />
           ) : (
-            <div className="grid gap-5 md:grid-cols-3">
-              {/* Gender Distribution */}
-              <Card className="p-5 space-y-3">
-                <h3 className="text-sm font-bold text-[#063b20]">Gender Distribution</h3>
-                {(
-                  [
-                    ['Male', demographics.male, 'bg-[#0a542d]'],
-                    ['Female', demographics.female, 'bg-[#d48a1f]'],
-                  ] as const
-                ).map(([label, count, barClass]) => {
-                  const pct =
-                    demographics.total > 0 ? Math.round((count / demographics.total) * 100) : 0;
-                  return (
-                    <div key={label} className="space-y-1">
-                      <div className="flex justify-between text-xs">
-                        <span className="font-medium text-[#16241b]">{label}</span>
-                        <span className="font-mono text-[#56635a]">
-                          {count} ({pct}%)
-                        </span>
+            <div className="space-y-5">
+              <div className="grid gap-5 md:grid-cols-3">
+                {/* Gender Distribution */}
+                <Card className="p-5 space-y-3">
+                  <h3 className="text-sm font-bold text-[#063b20]">Gender Distribution</h3>
+                  {(
+                    [
+                      ['Male', demographics.male, 'bg-[#0a542d]'],
+                      ['Female', demographics.female, 'bg-[#d48a1f]'],
+                    ] as const
+                  ).map(([label, count, barClass]) => {
+                    const pct =
+                      demographics.total > 0 ? Math.round((count / demographics.total) * 100) : 0;
+                    return (
+                      <div key={label} className="space-y-1">
+                        <div className="flex justify-between text-xs">
+                          <span className="font-medium text-[#16241b]">{label}</span>
+                          <span className="font-mono text-[#56635a]">
+                            {count} ({pct}%)
+                          </span>
+                        </div>
+                        <div className="h-2 w-full rounded-full bg-[#e8e2d5] overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${barClass}`}
+                            style={{ width: `${Math.max(pct, count > 0 ? 4 : 0)}%` }}
+                          />
+                        </div>
                       </div>
-                      <div className="h-2 w-full rounded-full bg-[#e8e2d5] overflow-hidden">
-                        <div
-                          className={`h-full rounded-full ${barClass}`}
-                          style={{ width: `${Math.max(pct, count > 0 ? 4 : 0)}%` }}
-                        />
-                      </div>
+                    );
+                  })}
+                </Card>
+
+                {/* Verification Status Breakdown */}
+                <Card className="p-5 space-y-3">
+                  <h3 className="text-sm font-bold text-[#063b20]">Verification Status</h3>
+                  {(
+                    [
+                      ['Verified', demographics.verified, 'emerald'],
+                      ['Pending Verification', demographics.pending, 'amber'],
+                      ['Registered / Unverified', demographics.registered, 'neutral'],
+                      ['Suspended', demographics.suspended, 'danger'],
+                    ] as const
+                  ).map(([label, count, tone]) => (
+                    <div
+                      key={label}
+                      className="flex items-center justify-between rounded-lg border border-[#e4dfd3] bg-[#faf7f0] px-3 py-2 text-xs"
+                    >
+                      <Badge tone={tone}>{label}</Badge>
+                      <span className="font-mono font-semibold text-[#16241b]">{count}</span>
                     </div>
-                  );
-                })}
+                  ))}
+                </Card>
+
+                {/* Age Groups */}
+                <Card className="p-5 space-y-3">
+                  <h3 className="text-sm font-bold text-[#063b20]">Age Groups</h3>
+                  {(
+                    [
+                      ['Youth (Under 18)', demographics.youthUnder18],
+                      ['Young Adults (18–35)', demographics.youngAdults],
+                      ['Adults (36–59)', demographics.adults],
+                      ['Seniors (60+)', demographics.seniors],
+                      ...(demographics.unknownAge > 0
+                        ? ([['Date of Birth Unspecified', demographics.unknownAge]] as const)
+                        : []),
+                    ] as ReadonlyArray<readonly [string, number]>
+                  ).map(([label, count]) => (
+                    <div
+                      key={label}
+                      className="flex items-center justify-between rounded-lg border border-[#e4dfd3] bg-[#faf7f0] px-3 py-2 text-xs"
+                    >
+                      <span className="text-[#16241b]">{label}</span>
+                      <span className="font-mono font-semibold text-[#0a542d]">{count}</span>
+                    </div>
+                  ))}
+                </Card>
+              </div>
+
+              <TabToolbar
+                tabLabel="members"
+                sortValue={tabSort.demographics}
+                sortOptions={[
+                  { value: 'name_asc', label: 'Sort: Name (A–Z)' },
+                  { value: 'name_desc', label: 'Sort: Name (Z–A)' },
+                  { value: 'status_asc', label: 'Sort: Verification Status' },
+                  { value: 'gender_asc', label: 'Sort: Gender' },
+                ]}
+                onSortChange={(val) => setCurrentTabSort('demographics', val)}
+                pageSize={tabPageSize.demographics}
+                onPageSizeChange={(sz) => setCurrentTabPageSize('demographics', sz)}
+                total={pagedMembers.total}
+              />
+
+              <Card className="overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-[#e4dfd3] bg-[#f4efe4] text-[11px] uppercase tracking-wider text-[#56635a]">
+                        <th className="px-4 py-3">Member</th>
+                        <th className="px-4 py-3">Gender</th>
+                        <th className="px-4 py-3">Phone</th>
+                        <th className="px-4 py-3">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#ece7dc]">
+                      {pagedMembers.items.map((m) => (
+                        <tr key={m.id} className="hover:bg-[#faf7f0]">
+                          <td className="px-4 py-2.5 font-semibold text-[#16241b]">
+                            {m.fullName}
+                          </td>
+                          <td className="px-4 py-2.5 text-[#56635a]">
+                            {m.gender ? formatEnumLabel(m.gender) : '—'}
+                          </td>
+                          <td className="px-4 py-2.5 text-[#56635a]">{m.phone || '—'}</td>
+                          <td className="px-4 py-2.5">
+                            <Badge tone={statusTone(m.verificationState)}>
+                              {formatEnumLabel(m.verificationState)}
+                            </Badge>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </Card>
 
-              {/* Verification Status Breakdown */}
-              <Card className="p-5 space-y-3">
-                <h3 className="text-sm font-bold text-[#063b20]">Verification Status</h3>
-                {(
-                  [
-                    ['Verified', demographics.verified, 'emerald'],
-                    ['Pending Verification', demographics.pending, 'amber'],
-                    ['Registered / Unverified', demographics.registered, 'neutral'],
-                    ['Suspended', demographics.suspended, 'danger'],
-                  ] as const
-                ).map(([label, count, tone]) => (
-                  <div
-                    key={label}
-                    className="flex items-center justify-between rounded-lg border border-[#e4dfd3] bg-[#faf7f0] px-3 py-2 text-xs"
-                  >
-                    <Badge tone={tone}>{label}</Badge>
-                    <span className="font-mono font-semibold text-[#16241b]">{count}</span>
-                  </div>
-                ))}
-              </Card>
-
-              {/* Age Groups */}
-              <Card className="p-5 space-y-3">
-                <h3 className="text-sm font-bold text-[#063b20]">Age Groups</h3>
-                {(
-                  [
-                    ['Youth (Under 18)', demographics.youthUnder18],
-                    ['Young Adults (18–35)', demographics.youngAdults],
-                    ['Adults (36–59)', demographics.adults],
-                    ['Seniors (60+)', demographics.seniors],
-                    ...(demographics.unknownAge > 0
-                      ? ([['Date of Birth Unspecified', demographics.unknownAge]] as const)
-                      : []),
-                  ] as ReadonlyArray<readonly [string, number]>
-                ).map(([label, count]) => (
-                  <div
-                    key={label}
-                    className="flex items-center justify-between rounded-lg border border-[#e4dfd3] bg-[#faf7f0] px-3 py-2 text-xs"
-                  >
-                    <span className="text-[#16241b]">{label}</span>
-                    <span className="font-mono font-semibold text-[#0a542d]">{count}</span>
-                  </div>
-                ))}
-              </Card>
+              <TabPaginationFooter
+                page={pagedMembers.page}
+                totalPages={pagedMembers.totalPages}
+                total={pagedMembers.total}
+                onPageChange={(p) => setCurrentTabPage('demographics', p)}
+              />
             </div>
           )
         )}
 
         {activeTab === 'posts' && (
           churchPosts.length ? (
-            <div className="space-y-3">
-              {churchPosts.map((post) => {
-                const pendingMod = needsPostModeration(post.status);
-                return (
-                  <Card key={post.id} className="p-4 space-y-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-semibold text-[#16241b]">
-                        {post.author?.fullName || 'Member'}
-                      </span>
-                      <Badge tone="gold">{formatEnumLabel(post.category)}</Badge>
-                      <Badge tone="neutral">{formatEnumLabel(post.type)}</Badge>
-                      <Badge tone={statusTone(post.status)}>
-                        {POST_STATUS_LABEL[post.status] || formatEnumLabel(post.status)}
-                      </Badge>
-                      <span className="ml-auto text-[11px] text-[#56635a]">
-                        {formatDateTime(post.createdAt)}
-                      </span>
-                    </div>
-
-                    <p className="text-sm text-[#16241b] whitespace-pre-wrap">
-                      {post.body || '(Media post)'}
-                    </p>
-
-                    {canModeratePosts && (
-                      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[#ece7dc] pt-2.5">
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => openPostPreview(post)}
-                        >
-                          <Eye className="h-3.5 w-3.5 text-[#0a542d]" />
-                          View
-                        </Button>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => {
-                            setFlagTarget(post);
-                            setFlagReason('inappropriate');
-                            setFlagDetail('');
-                          }}
-                        >
-                          <Flag className="h-3.5 w-3.5 text-[#a96910]" />
-                          Flag
-                        </Button>
-                        {pendingMod && (
-                          <>
-                            <Button
-                              variant="emerald"
-                              size="sm"
-                              onClick={() => handleApprovePost(post)}
-                            >
-                              <CheckCircle2 className="h-3.5 w-3.5" />
-                              Approve
-                            </Button>
-                            <Button
-                              variant="danger"
-                              size="sm"
-                              onClick={() => setRejectTarget(post)}
-                            >
-                              <XCircle className="h-3.5 w-3.5" />
-                              Reject
-                            </Button>
-                          </>
-                        )}
-                        <Button
-                          variant="danger"
-                          size="sm"
-                          onClick={() => setDeleteTarget(post)}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                          Delete
-                        </Button>
+            <div className="space-y-4">
+              <TabToolbar
+                tabLabel="posts"
+                sortValue={tabSort.posts}
+                sortOptions={[
+                  { value: 'date_desc', label: 'Sort: Newest First' },
+                  { value: 'date_asc', label: 'Sort: Oldest First' },
+                  { value: 'status_asc', label: 'Sort: Review Status' },
+                  { value: 'author_asc', label: 'Sort: Author (A–Z)' },
+                ]}
+                onSortChange={(val) => setCurrentTabSort('posts', val)}
+                pageSize={tabPageSize.posts}
+                onPageSizeChange={(sz) => setCurrentTabPageSize('posts', sz)}
+                total={pagedPosts.total}
+              />
+              <div className="space-y-3">
+                {pagedPosts.items.map((post) => {
+                  const pendingMod = needsPostModeration(post.status);
+                  return (
+                    <Card key={post.id} className="p-4 space-y-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-semibold text-[#16241b]">
+                          {post.author?.fullName || 'Member'}
+                        </span>
+                        <Badge tone="gold">{formatEnumLabel(post.category)}</Badge>
+                        <Badge tone="neutral">{formatEnumLabel(post.type)}</Badge>
+                        <Badge tone={statusTone(post.status)}>
+                          {POST_STATUS_LABEL[post.status] || formatEnumLabel(post.status)}
+                        </Badge>
+                        <span className="ml-auto text-[11px] text-[#56635a]">
+                          {formatDateTime(post.createdAt)}
+                        </span>
                       </div>
-                    )}
-                  </Card>
-                );
-              })}
+
+                      <p className="text-sm text-[#16241b] whitespace-pre-wrap">
+                        {post.body || '(Media post)'}
+                      </p>
+
+                      {canModeratePosts && (
+                        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[#ece7dc] pt-2.5">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => openPostPreview(post)}
+                          >
+                            <Eye className="h-3.5 w-3.5 text-[#0a542d]" />
+                            View
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => {
+                              setFlagTarget(post);
+                              setFlagReason('inappropriate');
+                              setFlagDetail('');
+                            }}
+                          >
+                            <Flag className="h-3.5 w-3.5 text-[#a96910]" />
+                            Flag
+                          </Button>
+                          {pendingMod && (
+                            <>
+                              <Button
+                                variant="emerald"
+                                size="sm"
+                                onClick={() => handleApprovePost(post)}
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                Approve
+                              </Button>
+                              <Button
+                                variant="danger"
+                                size="sm"
+                                onClick={() => setRejectTarget(post)}
+                              >
+                                <XCircle className="h-3.5 w-3.5" />
+                                Reject
+                              </Button>
+                            </>
+                          )}
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            onClick={() => setDeleteTarget(post)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Delete
+                          </Button>
+                        </div>
+                      )}
+                    </Card>
+                  );
+                })}
+              </div>
+              <TabPaginationFooter
+                page={pagedPosts.page}
+                totalPages={pagedPosts.totalPages}
+                total={pagedPosts.total}
+                onPageChange={(p) => setCurrentTabPage('posts', p)}
+              />
             </div>
           ) : (
             <EmptyState
@@ -1030,27 +1375,48 @@ export function ChurchOverviewView({
 
         {activeTab === 'gallery' && (
           church.galleryPreview?.length ? (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {church.galleryPreview.map((photo) => (
-                <Card key={photo.id} className="overflow-hidden">
-                  <div className="aspect-video bg-[#faf7f0]">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={photo.fileUrl}
-                      alt={photo.caption || 'Church gallery photo'}
-                      className="h-full w-full object-cover"
-                    />
-                  </div>
-                  <div className="p-3">
-                    <p className="text-xs font-medium text-[#16241b] line-clamp-1">
-                      {photo.caption || 'Untitled photo'}
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-[#56635a]">
-                      {formatDate(photo.createdAt)}
-                    </p>
-                  </div>
-                </Card>
-              ))}
+            <div className="space-y-4">
+              <TabToolbar
+                tabLabel="photos"
+                sortValue={tabSort.gallery}
+                sortOptions={[
+                  { value: 'date_desc', label: 'Sort: Newest First' },
+                  { value: 'date_asc', label: 'Sort: Oldest First' },
+                  { value: 'caption_asc', label: 'Sort: Caption (A–Z)' },
+                ]}
+                onSortChange={(val) => setCurrentTabSort('gallery', val)}
+                pageSize={tabPageSize.gallery}
+                onPageSizeChange={(sz) => setCurrentTabPageSize('gallery', sz)}
+                total={pagedGallery.total}
+              />
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {pagedGallery.items.map((photo) => (
+                  <Card key={photo.id} className="overflow-hidden">
+                    <div className="aspect-video bg-[#faf7f0]">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={photo.fileUrl}
+                        alt={photo.caption || 'Church gallery photo'}
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
+                    <div className="p-3">
+                      <p className="text-xs font-medium text-[#16241b] line-clamp-1">
+                        {photo.caption || 'Untitled photo'}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-[#56635a]">
+                        {formatDate(photo.createdAt)}
+                      </p>
+                    </div>
+                  </Card>
+                ))}
+              </div>
+              <TabPaginationFooter
+                page={pagedGallery.page}
+                totalPages={pagedGallery.totalPages}
+                total={pagedGallery.total}
+                onPageChange={(p) => setCurrentTabPage('gallery', p)}
+              />
             </div>
           ) : (
             <EmptyState
@@ -1063,21 +1429,43 @@ export function ChurchOverviewView({
 
         {activeTab === 'resources' && (
           church.recentResources?.length ? (
-            <div className="grid gap-4 md:grid-cols-2">
-              {church.recentResources.map((res) => (
-                <Card key={res.id} className="p-4 space-y-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-sm font-semibold text-[#16241b]">{res.title}</h3>
-                    <Badge tone="gold">
-                      {RESOURCE_CATEGORY_LABELS[res.category] || res.category}
-                    </Badge>
-                    <Badge tone={res.access === 'paid' ? 'amber' : 'emerald'}>
-                      {res.access === 'paid' ? formatNgn(res.price) : 'Free'}
-                    </Badge>
-                  </div>
-                  <p className="text-xs text-[#56635a] line-clamp-2">{res.description}</p>
-                </Card>
-              ))}
+            <div className="space-y-4">
+              <TabToolbar
+                tabLabel="resources"
+                sortValue={tabSort.resources}
+                sortOptions={[
+                  { value: 'title_asc', label: 'Sort: Title (A–Z)' },
+                  { value: 'title_desc', label: 'Sort: Title (Z–A)' },
+                  { value: 'category_asc', label: 'Sort: Category' },
+                  { value: 'price_desc', label: 'Sort: Price (High–Low)' },
+                ]}
+                onSortChange={(val) => setCurrentTabSort('resources', val)}
+                pageSize={tabPageSize.resources}
+                onPageSizeChange={(sz) => setCurrentTabPageSize('resources', sz)}
+                total={pagedResources.total}
+              />
+              <div className="grid gap-4 md:grid-cols-2">
+                {pagedResources.items.map((res) => (
+                  <Card key={res.id} className="p-4 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-sm font-semibold text-[#16241b]">{res.title}</h3>
+                      <Badge tone="gold">
+                        {RESOURCE_CATEGORY_LABELS[res.category] || res.category}
+                      </Badge>
+                      <Badge tone={res.access === 'paid' ? 'amber' : 'emerald'}>
+                        {res.access === 'paid' ? formatNgn(res.price) : 'Free'}
+                      </Badge>
+                    </div>
+                    <p className="text-xs text-[#56635a] line-clamp-2">{res.description}</p>
+                  </Card>
+                ))}
+              </div>
+              <TabPaginationFooter
+                page={pagedResources.page}
+                totalPages={pagedResources.totalPages}
+                total={pagedResources.total}
+                onPageChange={(p) => setCurrentTabPage('resources', p)}
+              />
             </div>
           ) : (
             <EmptyState
@@ -1090,19 +1478,41 @@ export function ChurchOverviewView({
 
         {activeTab === 'groups' && (
           groups.length ? (
-            <div className="grid gap-4 md:grid-cols-2">
-              {groups.map((g) => (
-                <Card key={g.id} className="p-4 space-y-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-sm font-semibold text-[#16241b]">{g.name}</h3>
-                    <Badge tone={g.visibility === 'private' ? 'amber' : 'emerald'}>
-                      {formatEnumLabel(g.visibility)}
-                    </Badge>
-                    <Badge tone="neutral">{formatEnumLabel(g.joinMode)}</Badge>
-                  </div>
-                  <p className="text-xs text-[#56635a] line-clamp-2">{g.description}</p>
-                </Card>
-              ))}
+            <div className="space-y-4">
+              <TabToolbar
+                tabLabel="groups"
+                sortValue={tabSort.groups}
+                sortOptions={[
+                  { value: 'name_asc', label: 'Sort: Name (A–Z)' },
+                  { value: 'name_desc', label: 'Sort: Name (Z–A)' },
+                  { value: 'visibility_asc', label: 'Sort: Visibility' },
+                  { value: 'join_asc', label: 'Sort: Join Mode' },
+                ]}
+                onSortChange={(val) => setCurrentTabSort('groups', val)}
+                pageSize={tabPageSize.groups}
+                onPageSizeChange={(sz) => setCurrentTabPageSize('groups', sz)}
+                total={pagedGroups.total}
+              />
+              <div className="grid gap-4 md:grid-cols-2">
+                {pagedGroups.items.map((g) => (
+                  <Card key={g.id} className="p-4 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-sm font-semibold text-[#16241b]">{g.name}</h3>
+                      <Badge tone={g.visibility === 'private' ? 'amber' : 'emerald'}>
+                        {formatEnumLabel(g.visibility)}
+                      </Badge>
+                      <Badge tone="neutral">{formatEnumLabel(g.joinMode)}</Badge>
+                    </div>
+                    <p className="text-xs text-[#56635a] line-clamp-2">{g.description}</p>
+                  </Card>
+                ))}
+              </div>
+              <TabPaginationFooter
+                page={pagedGroups.page}
+                totalPages={pagedGroups.totalPages}
+                total={pagedGroups.total}
+                onPageChange={(p) => setCurrentTabPage('groups', p)}
+              />
             </div>
           ) : (
             <EmptyState

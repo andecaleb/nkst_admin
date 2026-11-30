@@ -328,4 +328,81 @@ describe('Integration: Churches Page Scoping (Church Admin vs HQ Admin)', () => 
       memberId: '22222222-2222-4222-8222-222222222222',
     });
   });
+
+  it('paginates (10/20/30/50 per page) with total pages and sorts items on each church detail tab', async () => {
+    const user = userEvent.setup();
+    mockUseAuth.mockReturnValue({
+      isHqAdmin: true,
+      isPlatformAdmin: true,
+      isChurchAdmin: false,
+      can: () => false,
+      administeredChurchIds: [],
+      scopedChurchId: undefined,
+    });
+
+    const twelvePosts = Array.from({ length: 12 }, (_, idx) => ({
+      id: `post-${idx + 1}`,
+      authorId: 'm-1',
+      churchId: 'church-ikorodu',
+      type: 'text',
+      category: 'notice',
+      audience: 'church',
+      body: `Church Post #${String(idx + 1).padStart(2, '0')}`,
+      status: 'approved',
+      isOfficial: false,
+      isPinned: false,
+      createdAt: `2026-11-${String(10 + idx).padStart(2, '0')}T10:00:00Z`,
+      author: {
+        id: 'm-1',
+        fullName: idx === 0 ? 'Alpha Author' : 'Zeta Author',
+        churchId: 'church-ikorodu',
+        isVerified: true,
+        verificationBadge: 'Verified',
+        profileVisibility: 'public',
+      },
+    }));
+
+    vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
+      if (path === '/churches/church-ikorodu') return { data: IKORODU_DETAIL };
+      if (path === '/branches/church-ikorodu/positions') return { data: IKORODU_POSITIONS };
+      if (path === '/members') return { data: IKORODU_MEMBERS };
+      if (path === '/posts/admin/all') return { data: twelvePosts };
+      return { data: [] };
+    });
+
+    render(
+      <ToastProvider>
+        <ChurchOverviewView churchId="church-ikorodu" />
+      </ToastProvider>,
+    );
+
+    await screen.findByText('NKST Church Ikorodu');
+
+    // Leadership tab has 10/20/30/50 per-page selector and sort selector
+    const leaderPerPage = screen.getByLabelText('positions per page');
+    expect(within(leaderPerPage).getByRole('option', { name: '10 / page' })).toBeInTheDocument();
+    expect(within(leaderPerPage).getByRole('option', { name: '20 / page' })).toBeInTheDocument();
+    expect(within(leaderPerPage).getByRole('option', { name: '30 / page' })).toBeInTheDocument();
+    expect(within(leaderPerPage).getByRole('option', { name: '50 / page' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Sort positions')).toBeInTheDocument();
+
+    // Recent Posts tab with 12 posts: Page 1 of 2 at 10/page, Page 1 of 1 at 20/page
+    await user.click(screen.getByRole('button', { name: /Recent Posts \(12\)/i }));
+    expect(await screen.findByText('Church Post #12')).toBeInTheDocument();
+    expect(screen.queryByText('Church Post #01')).not.toBeInTheDocument();
+    expect(
+      screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === 'Page 1 of 2 (12 total)'),
+    ).toBeInTheDocument();
+
+    // Sort Oldest First -> Post #01 moves to page 1
+    await user.selectOptions(screen.getByLabelText('Sort posts'), 'date_asc');
+    expect(screen.getByText('Church Post #01')).toBeInTheDocument();
+
+    // Switch to 20 / page -> Page 1 of 1 and all 12 posts shown
+    await user.selectOptions(screen.getByLabelText('posts per page'), '20');
+    expect(
+      screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === 'Page 1 of 1 (12 total)'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Church Post #12')).toBeInTheDocument();
+  });
 });
