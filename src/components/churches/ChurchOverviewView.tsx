@@ -130,31 +130,35 @@ function TabToolbar({
       <span className="text-xs font-medium text-[#56635a]">
         Showing <strong className="text-[#16241b]">{total}</strong> {tabLabel}
       </span>
-      <div className="flex flex-wrap items-center gap-2">
-        <Select
-          aria-label={`Sort ${tabLabel}`}
-          value={sortValue}
-          onChange={(e) => onSortChange(e.target.value)}
-          className="w-48 py-1.5 text-xs"
-        >
-          {sortOptions.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </Select>
-        <Select
-          aria-label={`${tabLabel} per page`}
-          value={String(pageSize)}
-          onChange={(e) => onPageSizeChange(Number(e.target.value))}
-          className="w-32 py-1.5 text-xs"
-        >
-          {PAGE_SIZE_OPTIONS.map((size) => (
-            <option key={size} value={size}>
-              {size} / page
-            </option>
-          ))}
-        </Select>
+      <div className="flex items-center gap-2 shrink-0">
+        <div className="w-48 shrink-0">
+          <Select
+            aria-label={`Sort ${tabLabel}`}
+            value={sortValue}
+            onChange={(e) => onSortChange(e.target.value)}
+            className="w-full py-1.5 text-xs"
+          >
+            {sortOptions.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <div className="w-28 shrink-0">
+          <Select
+            aria-label={`${tabLabel} per page`}
+            value={String(pageSize)}
+            onChange={(e) => onPageSizeChange(Number(e.target.value))}
+            className="w-full py-1.5 text-xs"
+          >
+            {PAGE_SIZE_OPTIONS.map((size) => (
+              <option key={size} value={size}>
+                {size} / page
+              </option>
+            ))}
+          </Select>
+        </div>
       </div>
     </div>
   );
