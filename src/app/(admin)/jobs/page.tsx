@@ -17,6 +17,8 @@ import {
   ChevronRight,
   Building2,
   Send,
+  Ban,
+  Save,
 } from 'lucide-react';
 import { api, ApiError } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
@@ -37,10 +39,13 @@ import {
 } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/toast';
 import { formatDate, formatEnumLabel } from '@/lib/format';
+import { NIGERIA_STATES, NIGERIA_STATES_LGAS } from '@/lib/nigeria-locations';
 import type {
   ChurchRecord,
   EmploymentType,
   IndustryRecord,
+  JobApplicationMethodRecord,
+  JobApplicationMethodType,
   JobAudience,
   JobListingRecord,
   JobListingStatus,
@@ -50,6 +55,7 @@ import type {
 } from '@/types/api';
 
 const STATUS_LABEL: Record<JobListingStatus, string> = {
+  DRAFT: 'Draft',
   PENDING_REVIEW: 'Pending Review',
   NEEDS_INFORMATION: 'Needs Info',
   APPROVED: 'Approved',
@@ -57,7 +63,18 @@ const STATUS_LABEL: Record<JobListingStatus, string> = {
   REJECTED: 'Rejected',
   EXPIRED: 'Expired',
   ARCHIVED: 'Archived',
+  WITHDRAWN: 'Withdrawn',
 };
+
+const METHOD_OPTIONS: Array<{ type: JobApplicationMethodType; label: string }> = [
+  { type: 'ONLINE_PORTAL', label: 'Online Application Portal / Website' },
+  { type: 'APPLICATION_EMAIL', label: 'Application Email' },
+  { type: 'PHYSICAL_SUBMISSION', label: 'Physical Submission' },
+  { type: 'TELEPHONE', label: 'Telephone Application' },
+  { type: 'OTHER_INSTRUCTIONS', label: 'Other Instructions' },
+];
+
+type MethodStateMap = Partial<Record<JobApplicationMethodType, JobApplicationMethodRecord>>;
 
 const EMPTY_FORM = {
   title: '',
@@ -65,10 +82,12 @@ const EMPTY_FORM = {
   industryId: '',
   description: '',
   qualifications: '',
-  employmentType: 'FULL_TIME' as EmploymentType,
-  location: '',
-  applicationInstructions: '',
+  employmentType: '' as EmploymentType | '',
+  state: '',
+  lga: '',
+  streetAddress: '',
   deadline: '',
+  hasContactPerson: false,
   contactName: '',
   contactPosition: '',
   contactOrganization: '',
@@ -79,6 +98,11 @@ const EMPTY_FORM = {
   publishImmediately: true,
   skillIds: [] as string[],
 };
+
+function autoResizeTextarea(el: HTMLTextAreaElement) {
+  el.style.height = 'auto';
+  el.style.height = `${Math.max(el.scrollHeight, 56)}px`;
+}
 
 export default function JobsVacanciesPage() {
   const { isHqAdmin, isChurchAdmin, can, administeredChurchIds, scopedChurchId } = useAuth();
@@ -107,7 +131,7 @@ export default function JobsVacanciesPage() {
   const [audienceFilter, setAudienceFilter] = useState<JobAudience | ''>('');
   const [statusFilter, setStatusFilter] = useState<JobListingStatus | ''>('');
   const [deadlineFilter, setDeadlineFilter] = useState<
-    '' | 'active' | 'closing_today' | 'closing_soon' | 'expired'
+    '' | 'active' | 'closing_today' | 'closing_soon' | 'open_until_filled' | 'expired'
   >('');
   const [sortBy, setSortBy] = useState<'createdAt' | 'deadline'>('createdAt');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
@@ -121,6 +145,7 @@ export default function JobsVacanciesPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editingJob, setEditingJob] = useState<JobListingRecord | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [methodsMap, setMethodsMap] = useState<MethodStateMap>({});
   const [saving, setSaving] = useState(false);
 
   const [reviewModal, setReviewModal] = useState<{
@@ -209,6 +234,7 @@ export default function JobsVacanciesPage() {
       audience: 'CHURCH_ONLY',
       publishImmediately: true,
     });
+    setMethodsMap({});
     setFormOpen(true);
   };
 
@@ -219,21 +245,28 @@ export default function JobsVacanciesPage() {
       organization: job.organization,
       industryId: job.industryId,
       description: job.description,
-      qualifications: job.qualifications,
-      employmentType: job.employmentType,
-      location: job.location,
-      applicationInstructions: job.applicationInstructions,
+      qualifications: job.qualifications || '',
+      employmentType: job.employmentType || '',
+      state: job.state || '',
+      lga: job.lga || '',
+      streetAddress: job.streetAddress || '',
       deadline: job.deadline ? job.deadline.slice(0, 10) : '',
-      contactName: job.contactName,
-      contactPosition: job.contactPosition,
-      contactOrganization: job.contactOrganization,
-      contactPhone: job.contactPhone,
-      contactEmail: job.contactEmail,
+      hasContactPerson: Boolean(job.hasContactPerson && job.contactName),
+      contactName: job.contactName || '',
+      contactPosition: job.contactPosition || '',
+      contactOrganization: job.contactOrganization || '',
+      contactPhone: job.contactPhone || '',
+      contactEmail: job.contactEmail || '',
       audience: job.audience,
       churchId: job.churchId || scopedChurchId || administeredChurchIds[0] || '',
       publishImmediately: job.status === 'PUBLISHED',
       skillIds: (job.requiredSkills || []).map((s) => s.id),
     });
+    const mMap: MethodStateMap = {};
+    (job.applicationMethods || []).forEach((m) => {
+      mMap[m.methodType] = { ...m };
+    });
+    setMethodsMap(mMap);
     setFormOpen(true);
   };
 
@@ -246,35 +279,126 @@ export default function JobsVacanciesPage() {
     }));
   };
 
-  const handleSaveVacancy = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!form.title.trim() || !form.organization.trim() || !form.industryId || !form.deadline) {
-      toast.error('Please fill all required job details and deadline.');
+  const toggleApplicationMethod = (type: JobApplicationMethodType) => {
+    setMethodsMap((prev) => {
+      const next = { ...prev };
+      if (next[type]) {
+        delete next[type];
+      } else {
+        next[type] = { methodType: type };
+      }
+      return next;
+    });
+  };
+
+  const updateMethodField = (
+    type: JobApplicationMethodType,
+    patch: Partial<JobApplicationMethodRecord>,
+  ) => {
+    setMethodsMap((prev) => ({
+      ...prev,
+      [type]: {
+        methodType: type,
+        ...(prev[type] || {}),
+        ...patch,
+      },
+    }));
+  };
+
+  const submitVacancy = async (saveAsDraft: boolean) => {
+    if (!form.title.trim() || !form.organization.trim() || !form.industryId) {
+      toast.error('Job Title, Organization, and Industry are required.');
       return;
     }
 
-    const deadlineIso = `${form.deadline}T23:59:59.000Z`;
+    if (!saveAsDraft && !form.description.trim()) {
+      toast.error('Job Description is required before publishing.');
+      return;
+    }
+
+    if (form.lga && !form.state) {
+      toast.error('Please select a State before selecting a Local Government Area.');
+      return;
+    }
+
+    if (form.hasContactPerson) {
+      if (
+        !form.contactName.trim() ||
+        !form.contactPosition.trim() ||
+        !form.contactOrganization.trim() ||
+        !form.contactPhone.trim() ||
+        !form.contactEmail.trim()
+      ) {
+        toast.error('Please complete all designated contact person fields or uncheck the option.');
+        return;
+      }
+    }
+
+    const applicationMethods = Object.values(methodsMap).filter(Boolean) as JobApplicationMethodRecord[];
+    if (!saveAsDraft && applicationMethods.length === 0) {
+      toast.error('Please select at least one Application Method so candidates know how to apply.');
+      return;
+    }
+
+    for (const m of applicationMethods) {
+      if (m.methodType === 'ONLINE_PORTAL' && !m.applicationUrl?.trim()) {
+        toast.error('Please enter the Application URL for Online Application Portal.');
+        return;
+      }
+      if (m.methodType === 'APPLICATION_EMAIL' && !m.applicationEmail?.trim()) {
+        toast.error('Please enter the Application Email Address.');
+        return;
+      }
+      if (m.methodType === 'TELEPHONE' && !m.applicationPhone?.trim()) {
+        toast.error('Please enter the Application Phone Number.');
+        return;
+      }
+      if (
+        m.methodType === 'PHYSICAL_SUBMISSION' &&
+        !m.submissionAddress?.trim() &&
+        !m.instructions?.trim()
+      ) {
+        toast.error('Please provide a Submission Address or instructions for Physical Submission.');
+        return;
+      }
+      if (m.methodType === 'OTHER_INSTRUCTIONS' && !m.instructions?.trim()) {
+        toast.error('Please provide Additional Application Instructions.');
+        return;
+      }
+    }
+
+    const deadlineIso = form.deadline ? `${form.deadline}T23:59:59.000Z` : null;
     const payload = {
       title: form.title.trim(),
       organization: form.organization.trim(),
       industryId: form.industryId,
       description: form.description.trim(),
-      qualifications: form.qualifications.trim(),
-      employmentType: form.employmentType,
-      location: form.location.trim(),
-      applicationInstructions: form.applicationInstructions.trim(),
+      qualifications: form.qualifications.trim() || undefined,
+      employmentType: form.employmentType || undefined,
+      state: form.state || undefined,
+      lga: form.lga || undefined,
+      streetAddress: form.streetAddress.trim() || undefined,
       deadline: deadlineIso,
-      contactName: form.contactName.trim(),
-      contactPosition: form.contactPosition.trim(),
-      contactOrganization: form.contactOrganization.trim(),
-      contactPhone: form.contactPhone.trim(),
-      contactEmail: form.contactEmail.trim(),
+      hasContactPerson: form.hasContactPerson,
+      contactName: form.hasContactPerson ? form.contactName.trim() : null,
+      contactPosition: form.hasContactPerson ? form.contactPosition.trim() : null,
+      contactOrganization: form.hasContactPerson ? form.contactOrganization.trim() : null,
+      contactPhone: form.hasContactPerson ? form.contactPhone.trim() : null,
+      contactEmail: form.hasContactPerson ? form.contactEmail.trim() : null,
       audience: form.audience,
       churchId:
         form.audience === 'CHURCH_ONLY'
           ? form.churchId || scopedChurchId || administeredChurchIds[0]
           : undefined,
       skillIds: form.skillIds,
+      applicationMethods: applicationMethods.map((m) => ({
+        methodType: m.methodType,
+        applicationUrl: m.applicationUrl?.trim() || undefined,
+        applicationEmail: m.applicationEmail?.trim() || undefined,
+        applicationPhone: m.applicationPhone?.trim() || undefined,
+        submissionAddress: m.submissionAddress?.trim() || undefined,
+        instructions: m.instructions?.trim() || undefined,
+      })),
     };
 
     setSaving(true);
@@ -285,10 +409,15 @@ export default function JobsVacanciesPage() {
       } else {
         await api.post('/jobs/admin', {
           ...payload,
-          publishImmediately: form.publishImmediately,
+          saveAsDraft,
+          publishImmediately: !saveAsDraft && form.publishImmediately,
         });
         toast.success(
-          form.publishImmediately ? 'Vacancy created and published' : 'Vacancy created as approved',
+          saveAsDraft
+            ? 'Vacancy saved as draft'
+            : form.publishImmediately
+              ? 'Vacancy created and published'
+              : 'Vacancy created as approved',
         );
       }
       setFormOpen(false);
@@ -301,6 +430,11 @@ export default function JobsVacanciesPage() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSaveVacancy = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitVacancy(false);
   };
 
   const handleApprove = async (job: JobListingRecord, publishImmediately = false) => {
@@ -375,6 +509,17 @@ export default function JobsVacanciesPage() {
     }
   };
 
+  const handleWithdraw = async (job: JobListingRecord) => {
+    try {
+      await api.patch(`/jobs/${job.id}/withdraw`);
+      toast.success('Job listing withdrawn');
+      setDetailJob(null);
+      await loadJobs();
+    } catch (err) {
+      toast.error('Withdraw failed', err instanceof ApiError ? err.message : undefined);
+    }
+  };
+
   const handleBulk = async (action: 'APPROVE' | 'REJECT' | 'PUBLISH' | 'ARCHIVE') => {
     if (selectedIds.length === 0) return;
     setBulkBusy(true);
@@ -405,6 +550,8 @@ export default function JobsVacanciesPage() {
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
     );
   };
+
+  const availableLgas = form.state ? NIGERIA_STATES_LGAS[form.state] || [] : [];
 
   return (
     <div className="space-y-6">
@@ -495,12 +642,14 @@ export default function JobsVacanciesPage() {
             }}
           >
             <option value="">All Statuses</option>
+            <option value="DRAFT">Draft</option>
             <option value="PENDING_REVIEW">Pending Review</option>
             <option value="NEEDS_INFORMATION">Needs Information</option>
             <option value="APPROVED">Approved</option>
             <option value="PUBLISHED">Published</option>
             <option value="REJECTED">Rejected</option>
             <option value="EXPIRED">Expired</option>
+            <option value="WITHDRAWN">Withdrawn</option>
             <option value="ARCHIVED">Archived</option>
           </Select>
 
@@ -509,13 +658,20 @@ export default function JobsVacanciesPage() {
             value={deadlineFilter}
             onChange={(e) => {
               setDeadlineFilter(
-                e.target.value as '' | 'active' | 'closing_today' | 'closing_soon' | 'expired',
+                e.target.value as
+                  | ''
+                  | 'active'
+                  | 'closing_today'
+                  | 'closing_soon'
+                  | 'open_until_filled'
+                  | 'expired',
               );
               setPage(1);
             }}
           >
             <option value="">All Deadlines</option>
             <option value="active">Active (Not Expired)</option>
+            <option value="open_until_filled">Open Until Filled</option>
             <option value="closing_today">Closing Today</option>
             <option value="closing_soon">Closing Within 7 Days</option>
             <option value="expired">Expired</option>
@@ -623,8 +779,8 @@ export default function JobsVacanciesPage() {
                   <th className="px-3 py-3">Posted By</th>
                   <th className="px-3 py-3">Audience</th>
                   <th className="px-3 py-3">Date Posted</th>
-                  <th className="px-3 py-3">Deadline</th>
-                  <th className="px-3 py-3">Days Remaining</th>
+                  <th className="px-3 py-3">Application Deadline</th>
+                  <th className="px-3 py-3">Availability</th>
                   <th className="px-3 py-3">Status</th>
                   <th className="px-3 py-3 text-right">Actions</th>
                 </tr>
@@ -636,7 +792,9 @@ export default function JobsVacanciesPage() {
                     (job.status === 'PENDING_REVIEW' || job.status === 'NEEDS_INFORMATION');
                   const canPublish =
                     canManage &&
-                    (job.status === 'APPROVED' || job.status === 'PENDING_REVIEW') &&
+                    (job.status === 'APPROVED' ||
+                      job.status === 'PENDING_REVIEW' ||
+                      job.status === 'DRAFT') &&
                     !job.isExpired;
 
                   return (
@@ -654,7 +812,8 @@ export default function JobsVacanciesPage() {
                       <td className="px-3 py-3 font-semibold text-[#16241b]">
                         <p>{job.title}</p>
                         <p className="text-[11px] font-normal text-[#56635a]">
-                          {formatEnumLabel(job.employmentType)} · {job.location}
+                          {job.employmentType ? formatEnumLabel(job.employmentType) : 'Flexible'} ·{' '}
+                          {job.location || 'Location flexible'}
                         </p>
                       </td>
 
@@ -671,8 +830,14 @@ export default function JobsVacanciesPage() {
                       </td>
 
                       <td className="px-3 py-3">
-                        <p className="font-medium text-[#16241b]">{job.contactName}</p>
-                        <p className="text-[11px] text-[#56635a]">{job.contactPosition}</p>
+                        {job.contactName ? (
+                          <>
+                            <p className="font-medium text-[#16241b]">{job.contactName}</p>
+                            <p className="text-[11px] text-[#56635a]">{job.contactPosition}</p>
+                          </>
+                        ) : (
+                          <span className="text-[#869189]">—</span>
+                        )}
                       </td>
 
                       <td className="px-3 py-3">
@@ -698,7 +863,7 @@ export default function JobsVacanciesPage() {
                       </td>
 
                       <td className="px-3 py-3 whitespace-nowrap text-[#16241b]">
-                        {formatDate(job.deadline)}
+                        {job.deadline ? formatDate(job.deadline) : '—'}
                       </td>
 
                       <td className="px-3 py-3 whitespace-nowrap">
@@ -708,7 +873,9 @@ export default function JobsVacanciesPage() {
                               ? 'danger'
                               : job.isClosingToday
                                 ? 'amber'
-                                : 'emerald'
+                                : job.deadline
+                                  ? 'emerald'
+                                  : 'gold'
                           }
                         >
                           {job.deadlineLabel}
@@ -833,8 +1000,8 @@ export default function JobsVacanciesPage() {
               <div>
                 <h3 className="text-base font-bold text-[#16241b]">{detailJob.title}</h3>
                 <p className="text-[#56635a]">
-                  {detailJob.organization} · {detailJob.location} ·{' '}
-                  {formatEnumLabel(detailJob.employmentType)}
+                  {detailJob.organization} · {detailJob.location || 'Location not specified'}
+                  {detailJob.employmentType ? ` · ${formatEnumLabel(detailJob.employmentType)}` : ''}
                 </p>
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -857,17 +1024,25 @@ export default function JobsVacanciesPage() {
               </div>
               <div>
                 <p className="text-[#56635a]">Application Deadline</p>
-                <p className="font-semibold text-[#16241b]">{formatDate(detailJob.deadline)}</p>
+                <p className="font-semibold text-[#16241b]">
+                  {detailJob.deadline ? formatDate(detailJob.deadline) : 'Open Until Filled'}
+                </p>
               </div>
               <div>
-                <p className="text-[#56635a]">Contact Person</p>
-                <p className="font-semibold text-[#16241b]">
-                  {detailJob.contactName} ({detailJob.contactPosition})
-                </p>
-                <p className="text-[#56635a]">
-                  {detailJob.contactOrganization} · {detailJob.contactPhone} ·{' '}
-                  {detailJob.contactEmail}
-                </p>
+                <p className="text-[#56635a]">Designated Contact Person</p>
+                {detailJob.contactName ? (
+                  <>
+                    <p className="font-semibold text-[#16241b]">
+                      {detailJob.contactName} ({detailJob.contactPosition})
+                    </p>
+                    <p className="text-[#56635a]">
+                      {detailJob.contactOrganization} · {detailJob.contactPhone} ·{' '}
+                      {detailJob.contactEmail}
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-[#869189]">None designated</p>
+                )}
               </div>
               <div>
                 <p className="text-[#56635a]">Submitted By</p>
@@ -884,16 +1059,18 @@ export default function JobsVacanciesPage() {
             <div>
               <p className="font-semibold text-[#56635a] mb-1">Job Description</p>
               <div className="rounded-lg border border-[#e4dfd3] bg-[#faf7f0] p-3 whitespace-pre-wrap text-[#16241b]">
-                {detailJob.description}
+                {detailJob.description || '—'}
               </div>
             </div>
 
-            <div>
-              <p className="font-semibold text-[#56635a] mb-1">Required Qualifications</p>
-              <div className="rounded-lg border border-[#e4dfd3] bg-[#faf7f0] p-3 whitespace-pre-wrap text-[#16241b]">
-                {detailJob.qualifications}
+            {detailJob.qualifications && (
+              <div>
+                <p className="font-semibold text-[#56635a] mb-1">Required Qualifications</p>
+                <div className="rounded-lg border border-[#e4dfd3] bg-[#faf7f0] p-3 whitespace-pre-wrap text-[#16241b]">
+                  {detailJob.qualifications}
+                </div>
               </div>
-            </div>
+            )}
 
             {detailJob.requiredSkills.length > 0 && (
               <div>
@@ -909,10 +1086,30 @@ export default function JobsVacanciesPage() {
             )}
 
             <div>
-              <p className="font-semibold text-[#56635a] mb-1">Application Instructions</p>
-              <div className="rounded-lg border border-[#e4dfd3] bg-[#faf7f0] p-3 whitespace-pre-wrap text-[#16241b]">
-                {detailJob.applicationInstructions}
-              </div>
+              <p className="font-semibold text-[#56635a] mb-1">Application Methods</p>
+              {detailJob.applicationMethods && detailJob.applicationMethods.length > 0 ? (
+                <div className="space-y-2">
+                  {detailJob.applicationMethods.map((m, idx) => (
+                    <div
+                      key={m.id || `${m.methodType}-${idx}`}
+                      className="rounded-lg border border-[#e4dfd3] bg-[#faf7f0] p-2.5"
+                    >
+                      <p className="font-semibold text-[#063b20]">
+                        {formatEnumLabel(m.methodType)}
+                      </p>
+                      {m.applicationUrl && <p>Portal: {m.applicationUrl}</p>}
+                      {m.applicationEmail && <p>Email: {m.applicationEmail}</p>}
+                      {m.applicationPhone && <p>Phone: {m.applicationPhone}</p>}
+                      {m.submissionAddress && <p>Address: {m.submissionAddress}</p>}
+                      {m.instructions && <p className="whitespace-pre-wrap">{m.instructions}</p>}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="rounded-lg border border-[#e4dfd3] bg-[#faf7f0] p-3 whitespace-pre-wrap text-[#16241b]">
+                  {detailJob.applicationInstructions || '—'}
+                </div>
+              )}
             </div>
 
             {detailJob.reviewNotes && (
@@ -924,6 +1121,16 @@ export default function JobsVacanciesPage() {
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#e4dfd3] pt-3">
               <div className="flex flex-wrap gap-2">
+                {canManage && detailJob.status === 'PUBLISHED' && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => handleWithdraw(detailJob)}
+                  >
+                    <Ban className="h-3.5 w-3.5" />
+                    Withdraw
+                  </Button>
+                )}
                 {canManage && detailJob.status !== 'ARCHIVED' && (
                   <Button
                     variant="secondary"
@@ -969,7 +1176,9 @@ export default function JobsVacanciesPage() {
                     </>
                   )}
                 {canManage &&
-                  (detailJob.status === 'APPROVED' || detailJob.status === 'PENDING_REVIEW') &&
+                  (detailJob.status === 'APPROVED' ||
+                    detailJob.status === 'PENDING_REVIEW' ||
+                    detailJob.status === 'DRAFT') &&
                   !detailJob.isExpired && (
                     <Button
                       variant="primary"
@@ -991,7 +1200,7 @@ export default function JobsVacanciesPage() {
         open={formOpen}
         onClose={() => !saving && setFormOpen(false)}
         title={editingJob ? 'Edit Job Listing' : 'Create Admin Vacancy'}
-        description="Publish an official employment opportunity on behalf of NKST HQ, a local congregation, school, hospital, or partner organization."
+        description="Publish an official employment opportunity or save an incomplete draft."
         maxWidth="max-w-3xl"
       >
         <form onSubmit={handleSaveVacancy} className="space-y-4">
@@ -1030,14 +1239,15 @@ export default function JobsVacanciesPage() {
               </Select>
             </div>
             <div>
-              <FieldLabel required>Employment Type</FieldLabel>
+              <FieldLabel>Employment Type (Optional)</FieldLabel>
               <Select
                 aria-label="Employment Type"
                 value={form.employmentType}
                 onChange={(e) =>
-                  setForm({ ...form, employmentType: e.target.value as EmploymentType })
+                  setForm({ ...form, employmentType: e.target.value as EmploymentType | '' })
                 }
               >
+                <option value="">Not Specified</option>
                 <option value="FULL_TIME">Full-Time</option>
                 <option value="PART_TIME">Part-Time</option>
                 <option value="CONTRACT">Contract</option>
@@ -1046,121 +1256,101 @@ export default function JobsVacanciesPage() {
                 <option value="VOLUNTEER">Volunteer</option>
               </Select>
             </div>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <FieldLabel required>Location</FieldLabel>
-              <Input
-                aria-label="Location"
-                value={form.location}
-                onChange={(e) => setForm({ ...form, location: e.target.value })}
-                placeholder="e.g. Gboko, Benue State"
+              <FieldLabel required>Job Description</FieldLabel>
+              <Textarea
+                aria-label="Job Description"
+                rows={2}
+                value={form.description}
+                onChange={(e) => {
+                  setForm({ ...form, description: e.target.value });
+                  autoResizeTextarea(e.currentTarget);
+                }}
+                placeholder="Summarize responsibilities and role scope..."
+                className="min-h-[56px] resize-none overflow-hidden"
               />
             </div>
             <div>
-              <FieldLabel required>Application Deadline</FieldLabel>
+              <FieldLabel>Required Qualifications (Optional)</FieldLabel>
+              <Textarea
+                aria-label="Required Qualifications"
+                rows={2}
+                value={form.qualifications}
+                onChange={(e) => {
+                  setForm({ ...form, qualifications: e.target.value });
+                  autoResizeTextarea(e.currentTarget);
+                }}
+                placeholder="Optional degrees, certifications, or experience..."
+                className="min-h-[56px] resize-none overflow-hidden"
+              />
+            </div>
+          </div>
+
+          {/* Nigerian Location Selection */}
+          <div className="rounded-lg border border-[#e4dfd3] bg-[#faf7f0] p-3 space-y-3">
+            <p className="text-xs font-semibold text-[#063b20]">Job Location (Optional)</p>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div>
+                <FieldLabel>State</FieldLabel>
+                <Select
+                  aria-label="State"
+                  value={form.state}
+                  onChange={(e) =>
+                    setForm({ ...form, state: e.target.value, lga: '' })
+                  }
+                >
+                  <option value="">Select State...</option>
+                  {NIGERIA_STATES.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div>
+                <FieldLabel>Local Government Area</FieldLabel>
+                <Select
+                  aria-label="Local Government Area"
+                  value={form.lga}
+                  disabled={!form.state}
+                  onChange={(e) => setForm({ ...form, lga: e.target.value })}
+                >
+                  <option value="">
+                    {form.state ? 'Select LGA...' : 'Select State first'}
+                  </option>
+                  {availableLgas.map((lga) => (
+                    <option key={lga} value={lga}>
+                      {lga}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div>
+                <FieldLabel>Street Address / Office Address</FieldLabel>
+                <Input
+                  aria-label="Street Address / Office Address"
+                  value={form.streetAddress}
+                  onChange={(e) => setForm({ ...form, streetAddress: e.target.value })}
+                  placeholder="Optional street or office..."
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Optional Deadline & Audience */}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <FieldLabel hint="Leave blank for Open Until Filled">
+                Application Deadline (Optional)
+              </FieldLabel>
               <Input
                 aria-label="Application Deadline"
                 type="date"
                 value={form.deadline}
                 onChange={(e) => setForm({ ...form, deadline: e.target.value })}
-              />
-            </div>
-          </div>
-
-          <div>
-            <FieldLabel required>Job Description</FieldLabel>
-            <Textarea
-              aria-label="Job Description"
-              rows={3}
-              value={form.description}
-              onChange={(e) => setForm({ ...form, description: e.target.value })}
-            />
-          </div>
-
-          <div>
-            <FieldLabel required>Required Qualifications</FieldLabel>
-            <Textarea
-              aria-label="Required Qualifications"
-              rows={2}
-              value={form.qualifications}
-              onChange={(e) => setForm({ ...form, qualifications: e.target.value })}
-            />
-          </div>
-
-          <div>
-            <FieldLabel>Required Professional &amp; Vocational Skills</FieldLabel>
-            <div className="mt-1 flex max-h-32 flex-wrap gap-1.5 overflow-y-auto rounded-lg border border-[#e4dfd3] bg-[#faf7f0] p-2.5">
-              {skills.map((sk) => {
-                const selected = form.skillIds.includes(sk.id);
-                return (
-                  <button
-                    key={sk.id}
-                    type="button"
-                    onClick={() => toggleSkillInForm(sk.id)}
-                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition cursor-pointer ${
-                      selected
-                        ? 'border-[#0a542d] bg-[#0a542d] text-white'
-                        : 'border-[#dad3c4] bg-white text-[#16241b]'
-                    }`}
-                  >
-                    {sk.name}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div>
-            <FieldLabel required>Application Instructions</FieldLabel>
-            <Textarea
-              aria-label="Application Instructions"
-              rows={2}
-              value={form.applicationInstructions}
-              onChange={(e) =>
-                setForm({ ...form, applicationInstructions: e.target.value })
-              }
-            />
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <FieldLabel required>Contact Person Name</FieldLabel>
-              <Input
-                aria-label="Contact Person Name"
-                value={form.contactName}
-                onChange={(e) => setForm({ ...form, contactName: e.target.value })}
-              />
-            </div>
-            <div>
-              <FieldLabel required>Contact Position / Designation</FieldLabel>
-              <Input
-                aria-label="Contact Position"
-                value={form.contactPosition}
-                onChange={(e) => setForm({ ...form, contactPosition: e.target.value })}
-              />
-            </div>
-            <div>
-              <FieldLabel required>Contact Organization</FieldLabel>
-              <Input
-                aria-label="Contact Organization"
-                value={form.contactOrganization}
-                onChange={(e) => setForm({ ...form, contactOrganization: e.target.value })}
-              />
-            </div>
-            <div>
-              <FieldLabel required>Contact Phone</FieldLabel>
-              <Input
-                aria-label="Contact Phone"
-                value={form.contactPhone}
-                onChange={(e) => setForm({ ...form, contactPhone: e.target.value })}
-              />
-            </div>
-            <div>
-              <FieldLabel required>Contact Email</FieldLabel>
-              <Input
-                aria-label="Contact Email"
-                type="email"
-                value={form.contactEmail}
-                onChange={(e) => setForm({ ...form, contactEmail: e.target.value })}
               />
             </div>
             <div>
@@ -1196,6 +1386,226 @@ export default function JobsVacanciesPage() {
             </div>
           )}
 
+          {/* Required Skills */}
+          <div>
+            <FieldLabel>Required Professional &amp; Vocational Skills (Optional)</FieldLabel>
+            <div className="mt-1 flex max-h-28 flex-wrap gap-1.5 overflow-y-auto rounded-lg border border-[#e4dfd3] bg-[#faf7f0] p-2.5">
+              {skills.map((sk) => {
+                const selected = form.skillIds.includes(sk.id);
+                return (
+                  <button
+                    key={sk.id}
+                    type="button"
+                    onClick={() => toggleSkillInForm(sk.id)}
+                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition cursor-pointer ${
+                      selected
+                        ? 'border-[#0a542d] bg-[#0a542d] text-white'
+                        : 'border-[#dad3c4] bg-white text-[#16241b]'
+                    }`}
+                  >
+                    {sk.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Optional Contact Person */}
+          <div className="rounded-lg border border-[#e4dfd3] bg-[#faf7f0] p-3 space-y-3">
+            <label className="flex items-center gap-2 text-xs font-semibold text-[#16241b] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={form.hasContactPerson}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setForm((prev) => ({
+                    ...prev,
+                    hasContactPerson: checked,
+                    ...(checked
+                      ? {}
+                      : {
+                          contactName: '',
+                          contactPosition: '',
+                          contactOrganization: '',
+                          contactPhone: '',
+                          contactEmail: '',
+                        }),
+                  }));
+                }}
+                className="h-4 w-4 rounded border-[#d6cfc0] text-[#0a542d]"
+              />
+              Does this vacancy have a designated contact person?
+            </label>
+
+            {form.hasContactPerson && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <FieldLabel required>Contact Person&apos;s Full Name</FieldLabel>
+                  <Input
+                    aria-label="Contact Person Name"
+                    value={form.contactName}
+                    onChange={(e) => setForm({ ...form, contactName: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <FieldLabel required>Position / Designation</FieldLabel>
+                  <Input
+                    aria-label="Contact Position"
+                    value={form.contactPosition}
+                    onChange={(e) => setForm({ ...form, contactPosition: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <FieldLabel required>Organization</FieldLabel>
+                  <Input
+                    aria-label="Contact Organization"
+                    value={form.contactOrganization}
+                    onChange={(e) =>
+                      setForm({ ...form, contactOrganization: e.target.value })
+                    }
+                  />
+                </div>
+                <div>
+                  <FieldLabel required>Phone Number</FieldLabel>
+                  <Input
+                    aria-label="Contact Phone"
+                    value={form.contactPhone}
+                    onChange={(e) => setForm({ ...form, contactPhone: e.target.value })}
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <FieldLabel required>Email Address</FieldLabel>
+                  <Input
+                    aria-label="Contact Email"
+                    type="email"
+                    value={form.contactEmail}
+                    onChange={(e) => setForm({ ...form, contactEmail: e.target.value })}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Application Method (Independent of Contact Person) */}
+          <div className="rounded-lg border border-[#e4dfd3] bg-[#faf7f0] p-3 space-y-3">
+            <p className="text-xs font-semibold text-[#063b20]">
+              Application Method (Required for Publication)
+            </p>
+            <div className="flex flex-wrap gap-3">
+              {METHOD_OPTIONS.map((opt) => {
+                const checked = Boolean(methodsMap[opt.type]);
+                return (
+                  <label
+                    key={opt.type}
+                    className="flex items-center gap-1.5 text-xs text-[#16241b] cursor-pointer"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleApplicationMethod(opt.type)}
+                      className="h-3.5 w-3.5 rounded border-[#d6cfc0] text-[#0a542d]"
+                    />
+                    {opt.label}
+                  </label>
+                );
+              })}
+            </div>
+
+            {methodsMap.ONLINE_PORTAL && (
+              <div>
+                <FieldLabel required>Application URL</FieldLabel>
+                <Input
+                  aria-label="Application URL"
+                  type="url"
+                  value={methodsMap.ONLINE_PORTAL.applicationUrl || ''}
+                  onChange={(e) =>
+                    updateMethodField('ONLINE_PORTAL', { applicationUrl: e.target.value })
+                  }
+                  placeholder="https://careers.example.org/apply"
+                />
+              </div>
+            )}
+
+            {methodsMap.APPLICATION_EMAIL && (
+              <div>
+                <FieldLabel required>Application Email Address</FieldLabel>
+                <Input
+                  aria-label="Application Email Address"
+                  type="email"
+                  value={methodsMap.APPLICATION_EMAIL.applicationEmail || ''}
+                  onChange={(e) =>
+                    updateMethodField('APPLICATION_EMAIL', { applicationEmail: e.target.value })
+                  }
+                  placeholder="recruitment@example.org"
+                />
+              </div>
+            )}
+
+            {methodsMap.TELEPHONE && (
+              <div>
+                <FieldLabel required>Application Phone Number</FieldLabel>
+                <Input
+                  aria-label="Application Phone Number"
+                  value={methodsMap.TELEPHONE.applicationPhone || ''}
+                  onChange={(e) =>
+                    updateMethodField('TELEPHONE', { applicationPhone: e.target.value })
+                  }
+                  placeholder="+2348000000000"
+                />
+              </div>
+            )}
+
+            {methodsMap.PHYSICAL_SUBMISSION && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <FieldLabel required>Submission Address</FieldLabel>
+                  <Input
+                    aria-label="Submission Address"
+                    value={methodsMap.PHYSICAL_SUBMISSION.submissionAddress || ''}
+                    onChange={(e) =>
+                      updateMethodField('PHYSICAL_SUBMISSION', {
+                        submissionAddress: e.target.value,
+                      })
+                    }
+                    placeholder="Room 4, NKST Secretariat, Mkar"
+                  />
+                </div>
+                <div>
+                  <FieldLabel>Relevant Submission Instructions</FieldLabel>
+                  <Input
+                    aria-label="Physical Submission Instructions"
+                    value={methodsMap.PHYSICAL_SUBMISSION.instructions || ''}
+                    onChange={(e) =>
+                      updateMethodField('PHYSICAL_SUBMISSION', {
+                        instructions: e.target.value,
+                      })
+                    }
+                    placeholder="Mon-Fri, 9am-3pm"
+                  />
+                </div>
+              </div>
+            )}
+
+            {methodsMap.OTHER_INSTRUCTIONS && (
+              <div>
+                <FieldLabel required>Additional Application Instructions</FieldLabel>
+                <Textarea
+                  aria-label="Additional Application Instructions"
+                  rows={2}
+                  value={methodsMap.OTHER_INSTRUCTIONS.instructions || ''}
+                  onChange={(e) => {
+                    updateMethodField('OTHER_INSTRUCTIONS', {
+                      instructions: e.target.value,
+                    });
+                    autoResizeTextarea(e.currentTarget);
+                  }}
+                  placeholder="Provide instructions for applicants..."
+                  className="min-h-[56px] resize-none overflow-hidden"
+                />
+              </div>
+            )}
+          </div>
+
           {!editingJob && (
             <label className="flex items-center gap-2 text-xs font-medium text-[#16241b]">
               <input
@@ -1210,7 +1620,7 @@ export default function JobsVacanciesPage() {
             </label>
           )}
 
-          <div className="flex justify-end gap-2 border-t border-[#e4dfd3] pt-3">
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[#e4dfd3] pt-3">
             <Button
               type="button"
               variant="secondary"
@@ -1219,6 +1629,18 @@ export default function JobsVacanciesPage() {
             >
               Cancel
             </Button>
+            {!editingJob && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                loading={saving}
+                onClick={() => submitVacancy(true)}
+              >
+                <Save className="h-3.5 w-3.5" />
+                Save as Draft
+              </Button>
+            )}
             <Button type="submit" variant="primary" size="sm" loading={saving}>
               <Send className="h-3.5 w-3.5" />
               {editingJob ? 'Save Changes' : 'Save Vacancy'}

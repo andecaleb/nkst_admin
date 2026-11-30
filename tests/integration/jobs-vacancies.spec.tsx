@@ -27,13 +27,16 @@ const SAMPLE_JOBS: JobListingRecord[] = [
     description: 'Build web apps.',
     qualifications: 'B.Sc Computer Science',
     employmentType: 'FULL_TIME',
-    location: 'Lagos',
+    state: 'Lagos',
+    lga: 'Ikorodu',
+    location: 'Ikorodu, Lagos',
     applicationInstructions: 'Email CV to hr@benuetech.ng',
     deadline: '2026-12-20T23:59:59.000Z',
     daysRemaining: 20,
     deadlineLabel: '20 days remaining',
     isExpired: false,
     isClosingToday: false,
+    hasContactPerson: true,
     contactName: 'Terna K.',
     contactPosition: 'CTO',
     contactOrganization: 'Benue Tech Ltd',
@@ -57,20 +60,18 @@ const SAMPLE_JOBS: JobListingRecord[] = [
     industryId: 'ind-health',
     industry: { id: 'ind-health', name: 'Healthcare', isActive: true },
     description: 'Lead nursing operations.',
-    qualifications: 'RN / BNSc',
-    employmentType: 'FULL_TIME',
-    location: 'Mkar, Benue',
-    applicationInstructions: 'Submit at Mkar Admin Office',
-    deadline: '2026-11-30T23:59:59.000Z',
-    daysRemaining: 0,
-    deadlineLabel: 'Closing Today',
+    qualifications: null,
+    employmentType: null,
+    state: 'Benue',
+    lga: 'Gboko',
+    location: 'Gboko, Benue',
+    deadline: null,
+    daysRemaining: null,
+    deadlineLabel: 'Open Until Filled',
     isExpired: false,
-    isClosingToday: true,
-    contactName: 'Dr. M. Aondo',
-    contactPosition: 'CMD',
-    contactOrganization: 'NKST Hospital Mkar',
-    contactPhone: '+2348022223333',
-    contactEmail: 'cmd@nksthospital.org',
+    isClosingToday: false,
+    hasContactPerson: false,
+    contactName: null,
     submittedById: 'admin-1',
     submittedBy: { id: 'admin-1', fullName: 'HQ Admin' },
     publishedAt: '2026-11-25T09:00:00Z',
@@ -92,7 +93,7 @@ describe('Integration: Jobs & Vacancies Unified Management UI', () => {
     });
   });
 
-  it('displays unified Member Posting & Admin Vacancy rows with deadline tracking and allows approving a submission', async () => {
+  it('displays unified rows including Open Until Filled and allows approving a submission', async () => {
     const user = userEvent.setup();
     vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
       if (path === '/classifications/industries') {
@@ -126,9 +127,7 @@ describe('Integration: Jobs & Vacancies Unified Management UI', () => {
     expect(await screen.findByText('Software Developer')).toBeInTheDocument();
     expect(screen.getByText('Hospital Matron')).toBeInTheDocument();
     expect(screen.getByText('20 days remaining')).toBeInTheDocument();
-    expect(screen.getAllByText('Closing Today').length).toBeGreaterThanOrEqual(2);
-    expect(screen.getAllByText('Member Posting').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText('Admin Vacancy').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Open Until Filled').length).toBeGreaterThanOrEqual(2);
 
     await user.click(screen.getByTitle('Approve'));
 
@@ -137,6 +136,76 @@ describe('Integration: Jobs & Vacancies Unified Management UI', () => {
         action: 'APPROVE',
         publishImmediately: false,
       });
+    });
+  });
+
+  it('supports dependent Nigerian State -> LGA dropdowns, optional contact person, and independent application email method', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
+      if (path === '/classifications/industries') {
+        return { data: [{ id: 'ind-it', name: 'Information Technology', isActive: true }] };
+      }
+      if (path === '/classifications/skills') {
+        return { data: [] };
+      }
+      if (path === '/churches') {
+        return { data: [{ id: 'church-ikorodu', name: 'NKST Church Ikorodu' }] };
+      }
+      if (path === '/jobs/admin') {
+        return { data: [], meta: { page: 1, limit: 20, total: 0, totalPages: 1 } };
+      }
+      return { data: [] };
+    });
+    const postSpy = vi.spyOn(api, 'post').mockResolvedValueOnce({ data: { id: 'new-job' } });
+
+    render(
+      <ToastProvider>
+        <JobsVacanciesPage />
+      </ToastProvider>,
+    );
+
+    await user.click(await screen.findByRole('button', { name: /Create Vacancy/i }));
+
+    // LGA is disabled before State is selected
+    const lgaSelect = screen.getByLabelText('Local Government Area');
+    expect(lgaSelect).toBeDisabled();
+
+    // Contact person fields are hidden by default
+    expect(screen.queryByLabelText('Contact Person Name')).not.toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('Job Title'), 'ICT Officer');
+    await user.type(screen.getByLabelText('Organization'), 'NKST Secretariat');
+    await user.type(screen.getByLabelText('Job Description'), 'Maintain church systems.');
+
+    // Select Benue -> Gboko LGA becomes enabled
+    await user.selectOptions(screen.getByLabelText('State'), 'Benue');
+    expect(lgaSelect).not.toBeDisabled();
+    await user.selectOptions(lgaSelect, 'Gboko');
+
+    // Select Application Email without Contact Person
+    await user.click(screen.getByLabelText('Application Email'));
+    await user.type(screen.getByLabelText('Application Email Address'), 'jobs@nkst.org.ng');
+
+    await user.click(screen.getByRole('button', { name: /Save Vacancy/i }));
+
+    await waitFor(() => {
+      expect(postSpy).toHaveBeenCalledWith(
+        '/jobs/admin',
+        expect.objectContaining({
+          title: 'ICT Officer',
+          organization: 'NKST Secretariat',
+          state: 'Benue',
+          lga: 'Gboko',
+          hasContactPerson: false,
+          contactName: null,
+          applicationMethods: [
+            expect.objectContaining({
+              methodType: 'APPLICATION_EMAIL',
+              applicationEmail: 'jobs@nkst.org.ng',
+            }),
+          ],
+        }),
+      );
     });
   });
 });

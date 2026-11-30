@@ -734,14 +734,22 @@ export type SkillExperienceLevel = 'BEGINNER' | 'INTERMEDIATE' | 'EXPERT';
 
 export type JobListingType = 'MEMBER_POSTING' | 'ADMIN_VACANCY';
 export type JobListingStatus =
+  | 'DRAFT'
   | 'PENDING_REVIEW'
   | 'NEEDS_INFORMATION'
   | 'APPROVED'
   | 'PUBLISHED'
   | 'REJECTED'
   | 'EXPIRED'
-  | 'ARCHIVED';
+  | 'ARCHIVED'
+  | 'WITHDRAWN';
 export type JobAudience = 'CHURCH_ONLY' | 'ENTIRE_NKST';
+export type JobApplicationMethodType =
+  | 'ONLINE_PORTAL'
+  | 'APPLICATION_EMAIL'
+  | 'PHYSICAL_SUBMISSION'
+  | 'TELEPHONE'
+  | 'OTHER_INSTRUCTIONS';
 export type EmploymentType =
   | 'FULL_TIME'
   | 'PART_TIME'
@@ -786,6 +794,16 @@ export interface MemberSkillRecord {
   description?: string | null;
 }
 
+export interface JobApplicationMethodRecord {
+  id?: string;
+  methodType: JobApplicationMethodType;
+  applicationUrl?: string | null;
+  applicationEmail?: string | null;
+  applicationPhone?: string | null;
+  submissionAddress?: string | null;
+  instructions?: string | null;
+}
+
 export interface JobListingRecord {
   id: string;
   listingType: JobListingType;
@@ -798,20 +816,25 @@ export interface JobListingRecord {
   industryId: string;
   industry?: IndustrySummary | null;
   description: string;
-  qualifications: string;
-  employmentType: EmploymentType;
-  location: string;
-  applicationInstructions: string;
-  deadline: string;
-  daysRemaining: number;
+  qualifications?: string | null;
+  employmentType?: EmploymentType | null;
+  state?: string | null;
+  lga?: string | null;
+  streetAddress?: string | null;
+  location?: string | null;
+  applicationInstructions?: string | null;
+  deadline?: string | null;
+  daysRemaining: number | null;
   deadlineLabel: string;
+  availabilityType?: 'OPEN_UNTIL_FILLED' | 'FIXED_DEADLINE';
   isExpired: boolean;
   isClosingToday: boolean;
-  contactName: string;
-  contactPosition: string;
-  contactOrganization: string;
-  contactPhone: string;
-  contactEmail: string;
+  hasContactPerson?: boolean;
+  contactName?: string | null;
+  contactPosition?: string | null;
+  contactOrganization?: string | null;
+  contactPhone?: string | null;
+  contactEmail?: string | null;
   submittedById?: string | null;
   submittedBy?: { id: string; fullName: string; churchId?: string; email?: string } | null;
   reviewedBy?: { id: string; fullName: string } | null;
@@ -823,4 +846,5 @@ export interface JobListingRecord {
   createdAt: string;
   updatedAt: string;
   requiredSkills: Array<{ id: string; name: string; category: SkillCategory }>;
+  applicationMethods?: JobApplicationMethodRecord[];
 }

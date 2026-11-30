@@ -16,7 +16,7 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ replace: mockReplace }),
 }));
 
-describe('Integration: AdminShell Sidebar Redesign & Header Account Dropdown', () => {
+describe('Integration: AdminShell Treeview Sidebar & Header Account Dropdown', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     window.localStorage.clear();
@@ -43,7 +43,7 @@ describe('Integration: AdminShell Sidebar Redesign & Header Account Dropdown', (
     });
   });
 
-  it('renders renamed collapsible sections with [-] / [+] toggles that operate independently and persist state', async () => {
+  it('auto-expands active route section, places [-]/[+] before text, enforces single-section expansion, and renders separator after Verification Queue', async () => {
     const user = userEvent.setup();
     render(
       <ToastProvider>
@@ -53,31 +53,31 @@ describe('Integration: AdminShell Sidebar Redesign & Header Account Dropdown', (
       </ToastProvider>,
     );
 
-    const govBtn = screen.getByRole('button', { name: /^Governance\s*\[/i });
-    const contentBtn = screen.getByRole('button', { name: /^Community Content\s*\[/i });
-    const communityBtn = screen.getByRole('button', { name: /^Community\s*\[/i });
-    const opsBtn = screen.getByRole('button', { name: /^Operations\s*\[/i });
+    const contentBtn = screen.getByRole('button', { name: /^\[\+\]\s*Community Content/i });
+    const communityBtn = screen.getByRole('button', { name: /^\[\+\]\s*Community$/i });
+    const govBtn = screen.getByRole('button', { name: /^\[\+\]\s*Governance/i });
+    const opsBtn = screen.getByRole('button', { name: /^\[-\]\s*Operations/i });
 
-    expect(govBtn).toHaveAttribute('aria-expanded', 'true');
-    expect(contentBtn).toHaveAttribute('aria-expanded', 'true');
-    expect(communityBtn).toHaveAttribute('aria-expanded', 'true');
+    // Only Operations (containing /jobs) is expanded on initial load
     expect(opsBtn).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByText('All Posts')).toBeInTheDocument();
+    expect(contentBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(communityBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(govBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText('Jobs & Vacancies')).toBeInTheDocument();
+    expect(screen.queryByText('All Posts')).not.toBeInTheDocument();
+    expect(screen.getByRole('separator')).toBeInTheDocument();
 
-    // Collapse Community Content independently
+    // Expanding Community Content automatically collapses Operations
+    await user.click(contentBtn);
+    expect(contentBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(opsBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText('All Posts')).toBeInTheDocument();
+    expect(screen.queryByText('Jobs & Vacancies')).not.toBeInTheDocument();
+
+    // Clicking expanded section collapses it
     await user.click(contentBtn);
     expect(contentBtn).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByText('All Posts')).not.toBeInTheDocument();
-
-    // Other sections remain expanded
-    expect(govBtn).toHaveAttribute('aria-expanded', 'true');
-    expect(opsBtn).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByText('Jobs & Vacancies')).toBeInTheDocument();
-
-    // Persisted in localStorage
-    const stored = JSON.parse(window.localStorage.getItem('nkst_sidebar_expanded_groups') || '{}');
-    expect(stored['Community Content']).toBe(false);
-    expect(stored.Operations).toBe(true);
   });
 
   it('moves user account menu to top-right header dropdown with Profile Settings, Sessions, and Sign Out', async () => {
@@ -90,7 +90,6 @@ describe('Integration: AdminShell Sidebar Redesign & Header Account Dropdown', (
       </ToastProvider>,
     );
 
-    // Dropdown menu is initially closed
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
 
     const trigger = screen.getByRole('button', { name: /User account menu/i });

@@ -61,6 +61,7 @@ export function statusTone(status?: string | null): BadgeTone {
     case 'received':
     case 'open':
     case 'draft':
+    case 'DRAFT':
       return 'amber';
     case 'rejected':
     case 'REJECTED':

@@ -50,52 +50,24 @@ export interface NavItem {
 export interface NavGroup {
   title: string;
   collapsible?: boolean;
+  separatorAfter?: boolean;
+  hideHeading?: boolean;
   items: NavItem[];
 }
 
-const SIDEBAR_STORAGE_KEY = 'nkst_sidebar_expanded_groups';
+const SIDEBAR_STORAGE_KEY = 'nkst_sidebar_expanded_group';
 
 export const NAV_GROUPS: NavGroup[] = [
   {
     title: 'Overview',
     collapsible: false,
+    hideHeading: true,
     items: [
       {
         label: 'Dashboard',
         href: '/',
         icon: LayoutDashboard,
         visible: (a) => a.isHqAdmin || a.isChurchAdmin || a.isGroupAdmin || a.can('branch.super_admin'),
-      },
-      {
-        label: 'Verification Queue',
-        href: '/verification',
-        icon: ShieldCheck,
-        visible: (a) => a.isHqAdmin || a.can('members.verify'),
-      },
-    ],
-  },
-  {
-    title: 'Governance',
-    collapsible: true,
-    items: [
-      {
-        label: 'HQ Positions',
-        href: '/hq/positions',
-        icon: Award,
-        // Strictly HQ Platform Admin ONLY (never shown to Church Admin or branch.super_admin)
-        visible: (a) => a.isHqAdmin,
-      },
-      {
-        label: 'Branch Positions',
-        href: '/branch/positions',
-        icon: UserCheck,
-        visible: (a) => a.can('positions.assign'),
-      },
-      {
-        label: 'Position Permissions',
-        href: '/branch/permissions',
-        icon: KeyRound,
-        visible: (a) => a.can('branch.super_admin'),
       },
     ],
   },
@@ -156,6 +128,45 @@ export const NAV_GROUPS: NavGroup[] = [
         href: '/groups',
         icon: UsersRound,
         visible: (a) => a.isHqAdmin || a.isChurchAdmin || a.isGroupAdmin,
+      },
+    ],
+  },
+  {
+    title: 'Verification',
+    collapsible: false,
+    hideHeading: true,
+    separatorAfter: true,
+    items: [
+      {
+        label: 'Verification Queue',
+        href: '/verification',
+        icon: ShieldCheck,
+        visible: (a) => a.isHqAdmin || a.can('members.verify'),
+      },
+    ],
+  },
+  {
+    title: 'Governance',
+    collapsible: true,
+    items: [
+      {
+        label: 'HQ Positions',
+        href: '/hq/positions',
+        icon: Award,
+        // Strictly HQ Platform Admin ONLY (never shown to Church Admin or branch.super_admin)
+        visible: (a) => a.isHqAdmin,
+      },
+      {
+        label: 'Branch Positions',
+        href: '/branch/positions',
+        icon: UserCheck,
+        visible: (a) => a.can('positions.assign'),
+      },
+      {
+        label: 'Position Permissions',
+        href: '/branch/permissions',
+        icon: KeyRound,
+        visible: (a) => a.can('branch.super_admin'),
       },
     ],
   },
@@ -244,30 +255,54 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
 
-  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(() => {
-    const defaults: Record<string, boolean> = {
-      Governance: true,
-      'Community Content': true,
-      Community: true,
-      Operations: true,
-    };
-    if (typeof window === 'undefined') return defaults;
-    try {
-      const saved = window.localStorage.getItem(SIDEBAR_STORAGE_KEY);
-      if (saved) {
-        return { ...defaults, ...JSON.parse(saved) };
-      }
-    } catch {
-      // Ignore storage errors
+  const findGroupForPath = (path: string): string | null => {
+    for (const group of NAV_GROUPS) {
+      if (!group.collapsible) continue;
+      const matched = group.items.some((item) =>
+        item.href === '/' || item.href === '/members'
+          ? path === item.href
+          : path === item.href || path.startsWith(`${item.href}/`),
+      );
+      if (matched) return group.title;
     }
-    return defaults;
+    return null;
+  };
+
+  const [expandedGroup, setExpandedGroup] = useState<string | null>(() => {
+    const activeGroup = findGroupForPath(pathname);
+    if (activeGroup) return activeGroup;
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = window.localStorage.getItem(SIDEBAR_STORAGE_KEY);
+        if (saved) return saved;
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    return 'Community Content';
   });
 
-  const toggleGroup = (title: string) => {
-    setExpandedGroups((prev) => {
-      const next = { ...prev, [title]: !(prev[title] ?? true) };
+  useEffect(() => {
+    const activeGroup = findGroupForPath(pathname);
+    if (activeGroup) {
+      setExpandedGroup(activeGroup);
       try {
-        window.localStorage.setItem(SIDEBAR_STORAGE_KEY, JSON.stringify(next));
+        window.localStorage.setItem(SIDEBAR_STORAGE_KEY, activeGroup);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }, [pathname]);
+
+  const toggleGroup = (title: string) => {
+    setExpandedGroup((prev) => {
+      const next = prev === title ? null : title;
+      try {
+        if (next) {
+          window.localStorage.setItem(SIDEBAR_STORAGE_KEY, next);
+        } else {
+          window.localStorage.removeItem(SIDEBAR_STORAGE_KEY);
+        }
       } catch {
         // Ignore storage errors
       }
@@ -411,10 +446,10 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         </button>
       </div>
 
-      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-4" aria-label="Admin Navigation">
+      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-2.5" aria-label="Admin Navigation">
         {visibleGroups.map((group) => {
           const isCollapsible = Boolean(group.collapsible);
-          const isExpanded = isCollapsible ? (expandedGroups[group.title] ?? true) : true;
+          const isExpanded = isCollapsible ? expandedGroup === group.title : true;
           return (
             <div key={group.title}>
               {isCollapsible ? (
@@ -422,21 +457,29 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                   type="button"
                   onClick={() => toggleGroup(group.title)}
                   aria-expanded={isExpanded}
-                  className="mb-1.5 flex w-full items-center justify-between rounded-md px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#f5c76b]/90 hover:bg-white/5 hover:text-[#f5c76b] cursor-pointer"
+                  className="mb-1 flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[11px] font-semibold uppercase tracking-[0.12em] text-[#f5c76b]/90 hover:bg-white/5 hover:text-[#f5c76b] cursor-pointer"
                 >
-                  <span>{group.title}</span>
-                  <span className="font-mono text-[11px] font-bold text-[#f5c76b]">
+                  <span className="font-mono text-[11px] font-bold text-[#f5c76b] shrink-0">
                     {isExpanded ? '[-]' : '[+]'}
                   </span>
+                  <span className="truncate">{group.title}</span>
                 </button>
               ) : (
-                <p className="mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#f5c76b]/80">
-                  {group.title}
-                </p>
+                !group.hideHeading && (
+                  <p className="mb-1 px-2.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#f5c76b]/80">
+                    {group.title}
+                  </p>
+                )
               )}
 
               {isExpanded && (
-                <ul className="space-y-1">
+                <ul
+                  className={
+                    isCollapsible
+                      ? 'ml-3.5 border-l border-white/20 pl-2.5 space-y-0.5'
+                      : 'space-y-0.5'
+                  }
+                >
                   {group.items.map((item) => {
                     const active =
                       item.href === '/' || item.href === '/members'
@@ -444,29 +487,39 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                         : pathname === item.href || pathname.startsWith(`${item.href}/`);
                     const Icon = item.icon;
                     return (
-                      <li key={item.href}>
+                      <li key={item.href} className="relative">
+                        {isCollapsible && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute -left-2.5 top-1/2 h-px w-2 bg-white/20"
+                          />
+                        )}
                         <Link
                           href={item.href}
-                          className={`group flex items-center justify-between rounded-lg px-3 py-2 text-sm transition-colors ${
+                          className={`group flex items-center justify-between rounded-md px-2.5 py-1.5 text-[13px] transition-colors ${
                             active
-                              ? 'bg-[#faf7f0] text-[#063b20] font-semibold shadow-xs border-l-3 border-[#d48a1f]'
+                              ? 'bg-[#faf7f0] text-[#063b20] font-semibold shadow-xs border-l-2 border-[#d48a1f]'
                               : 'text-[#e3ece5] hover:bg-white/10 hover:text-white'
                           }`}
                         >
-                          <span className="flex items-center gap-2.5 truncate">
+                          <span className="flex items-center gap-2 truncate">
                             <Icon
-                              className={`h-4 w-4 shrink-0 ${
+                              className={`h-3.5 w-3.5 shrink-0 ${
                                 active ? 'text-[#0a542d]' : 'text-[#a8c9b5] group-hover:text-[#f5c76b]'
                               }`}
                             />
                             <span className="truncate">{item.label}</span>
                           </span>
-                          {active && <ChevronRight className="h-3.5 w-3.5 text-[#d48a1f]" />}
+                          {active && <ChevronRight className="h-3 w-3 text-[#d48a1f]" />}
                         </Link>
                       </li>
                     );
                   })}
                 </ul>
+              )}
+
+              {group.separatorAfter && (
+                <div className="my-3 border-t border-white/15" role="separator" />
               )}
             </div>
           );
