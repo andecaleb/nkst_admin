@@ -36,9 +36,47 @@ export const tokenStorage = {
     window.localStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
   },
   clear() {
-    if (typeof window === 'undefined') return;
-    window.localStorage.removeItem(ACCESS_TOKEN_KEY);
-    window.localStorage.removeItem(REFRESH_TOKEN_KEY);
+    if (typeof window !== 'undefined') {
+      window.localStorage.removeItem(ACCESS_TOKEN_KEY);
+      window.localStorage.removeItem(REFRESH_TOKEN_KEY);
+    }
+    apiCache.clear();
+  },
+};
+
+const DEFAULT_GET_CACHE_TTL_MS = 15_000;
+const CATALOG_CACHE_TTL_MS = 60_000;
+const MAX_CACHE_ENTRIES = 150;
+
+const responseCache = new Map<string, { expiresAt: number; value: ApiResult<unknown> }>();
+const inflightRequests = new Map<string, Promise<ApiResult<unknown>>>();
+
+function resolveGetCacheTtl(path: string, explicitTtlMs?: number): number {
+  if (explicitTtlMs !== undefined) return explicitTtlMs;
+  if (
+    path.startsWith('/churches') ||
+    path.startsWith('/classifications/') ||
+    path.startsWith('/roles') ||
+    path.startsWith('/hq/positions')
+  ) {
+    return CATALOG_CACHE_TTL_MS;
+  }
+  return DEFAULT_GET_CACHE_TTL_MS;
+}
+
+export const apiCache = {
+  clear(prefix?: string) {
+    if (!prefix) {
+      responseCache.clear();
+      inflightRequests.clear();
+      return;
+    }
+    for (const key of responseCache.keys()) {
+      if (key.includes(prefix)) responseCache.delete(key);
+    }
+  },
+  size() {
+    return responseCache.size;
   },
 };
 
@@ -123,6 +161,8 @@ interface RequestOptions {
   body?: unknown;
   params?: Record<string, string | number | boolean | undefined | null>;
   skipAuth?: boolean;
+  cache?: boolean;
+  ttlMs?: number;
   _retried?: boolean;
 }
 
@@ -196,17 +236,76 @@ export async function apiRequest<T>(
   path: string,
   options: RequestOptions = {},
 ): Promise<ApiResult<T>> {
+  const method = options.method ?? 'GET';
+  const useCache = method === 'GET' && options.cache !== false;
+
+  if (useCache) {
+    const cacheKey = `${options.skipAuth ? 'pub' : tokenStorage.getAccessToken() || 'anon'}:${buildUrl(path, options.params)}`;
+    const cached = responseCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.value as ApiResult<T>;
+    }
+    if (cached) {
+      responseCache.delete(cacheKey);
+    }
+
+    const existingInflight = inflightRequests.get(cacheKey);
+    if (existingInflight) {
+      return existingInflight as Promise<ApiResult<T>>;
+    }
+
+    const ttlMs = resolveGetCacheTtl(path, options.ttlMs);
+    const promise = (async () => {
+      beginServerRequest();
+      try {
+        const result = await executeApiRequest<T>(path, options);
+        if (ttlMs > 0) {
+          if (responseCache.size >= MAX_CACHE_ENTRIES) {
+            const oldestKey = responseCache.keys().next().value;
+            if (oldestKey) responseCache.delete(oldestKey);
+          }
+          responseCache.set(cacheKey, {
+            expiresAt: Date.now() + ttlMs,
+            value: result as ApiResult<unknown>,
+          });
+        }
+        return result;
+      } finally {
+        inflightRequests.delete(cacheKey);
+        endServerRequest();
+      }
+    })();
+
+    inflightRequests.set(cacheKey, promise as Promise<ApiResult<unknown>>);
+    return promise;
+  }
+
   beginServerRequest();
   try {
-    return await executeApiRequest<T>(path, options);
+    const result = await executeApiRequest<T>(path, options);
+    if (method !== 'GET') {
+      apiCache.clear();
+    }
+    return result;
   } finally {
     endServerRequest();
   }
 }
 
 export const api = {
-  get: <T>(path: string, params?: RequestOptions['params'], skipAuth = false) =>
-    apiRequest<T>(path, { method: 'GET', params, skipAuth }),
+  get: <T>(
+    path: string,
+    params?: RequestOptions['params'],
+    skipAuth = false,
+    cacheOptions?: { cache?: boolean; ttlMs?: number },
+  ) =>
+    apiRequest<T>(path, {
+      method: 'GET',
+      params,
+      skipAuth,
+      cache: cacheOptions?.cache,
+      ttlMs: cacheOptions?.ttlMs,
+    }),
   post: <T>(path: string, body?: unknown, skipAuth = false) =>
     apiRequest<T>(path, { method: 'POST', body, skipAuth }),
   patch: <T>(path: string, body?: unknown) =>
@@ -214,5 +313,6 @@ export const api = {
   put: <T>(path: string, body?: unknown) =>
     apiRequest<T>(path, { method: 'PUT', body }),
   delete: <T>(path: string) => apiRequest<T>(path, { method: 'DELETE' }),
+  invalidateCache: (prefix?: string) => apiCache.clear(prefix),
   baseUrl: API_BASE_URL,
 };

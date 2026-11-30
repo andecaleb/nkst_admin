@@ -1343,9 +1343,7 @@ export default function JobsVacanciesPage() {
           {/* Optional Deadline & Audience */}
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <FieldLabel hint="Leave blank for Open Until Filled">
-                Application Deadline (Optional)
-              </FieldLabel>
+              <FieldLabel>Application Deadline (Optional)</FieldLabel>
               <Input
                 aria-label="Application Deadline"
                 type="date"

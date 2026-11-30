@@ -92,4 +92,53 @@ describe('api-client (JSON:API 1.1 & Token Refresh)', () => {
     expect(tokenStorage.getAccessToken()).toBeNull();
     expect(tokenStorage.getRefreshToken()).toBeNull();
   });
+
+  it('deduplicates concurrent GET requests and caches responses until invalidated by a mutation', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        mockJsonResponse({
+          jsonapi: { version: '1.1' },
+          data: [{ id: 'ind-1', name: 'IT' }],
+        }),
+      )
+      .mockResolvedValueOnce(
+        mockJsonResponse({
+          jsonapi: { version: '1.1' },
+          data: { id: 'ind-2', name: 'Healthcare' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        mockJsonResponse({
+          jsonapi: { version: '1.1' },
+          data: [
+            { id: 'ind-1', name: 'IT' },
+            { id: 'ind-2', name: 'Healthcare' },
+          ],
+        }),
+      );
+
+    // Concurrent GETs share a single fetch
+    const [r1, r2] = await Promise.all([
+      api.get('/classifications/industries'),
+      api.get('/classifications/industries'),
+    ]);
+    expect(r1.data).toEqual([{ id: 'ind-1', name: 'IT' }]);
+    expect(r2.data).toEqual([{ id: 'ind-1', name: 'IT' }]);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    // Cached repeat GET does not hit fetch
+    const r3 = await api.get('/classifications/industries');
+    expect(r3.data).toEqual([{ id: 'ind-1', name: 'IT' }]);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    // Mutation clears cache so next GET fetches fresh data
+    await api.post('/classifications/industries', { name: 'Healthcare' });
+    const r4 = await api.get('/classifications/industries');
+    expect(r4.data).toEqual([
+      { id: 'ind-1', name: 'IT' },
+      { id: 'ind-2', name: 'Healthcare' },
+    ]);
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+  });
 });
