@@ -163,8 +163,15 @@ export default function JobsVacanciesPage() {
     setLoadingPoster(true);
     setPosterDetail(null);
     try {
-      const res = await api.get<MemberProfile>(`/members/${memberId}`);
-      setPosterDetail(res.data);
+      const res = await api.get<{ profile?: MemberProfile } | MemberProfile>(
+        `/members/${memberId}`,
+      );
+      const raw = res.data;
+      const profile =
+        raw && typeof raw === 'object' && 'profile' in raw && raw.profile
+          ? raw.profile
+          : (raw as MemberProfile);
+      setPosterDetail(profile);
     } catch (err) {
       setPosterModalOpen(false);
       toast.error(

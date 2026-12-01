@@ -249,15 +249,17 @@ describe('Integration: Jobs & Vacancies Unified Management UI', () => {
       if (path === '/members/member-poster-1') {
         return {
           data: {
-            id: 'member-poster-1',
-            firstName: 'Aonderver',
-            surname: 'Teryila',
-            fullName: 'Aonderver Teryila',
-            phone: '+2348011112222',
-            email: 'aonderver@nkst.org.ng',
-            gender: 'male',
-            verificationState: 'verified',
-            church: { id: 'church-ikorodu', name: 'NKST Church Ikorodu' },
+            profile: {
+              id: 'member-poster-1',
+              firstName: 'Aonderver',
+              surname: 'Teryila',
+              fullName: 'Aonderver Teryila',
+              phone: '+2348011112222',
+              email: 'aonderver@nkst.org.ng',
+              gender: 'male',
+              verificationState: 'verified',
+              church: { id: 'church-ikorodu', name: 'NKST Church Ikorodu' },
+            },
           },
         } as any;
       }
