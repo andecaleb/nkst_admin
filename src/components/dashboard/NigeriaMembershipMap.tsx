@@ -169,7 +169,7 @@ export function NigeriaMembershipMap({
 
   if (activeEntries.length === 0) {
     return (
-      <div className="relative flex flex-col items-center justify-center rounded-xl border border-[#ece7dc] bg-[#faf7f0] p-4 min-h-[280px]">
+      <div className="relative flex flex-col items-center justify-center rounded-xl bg-transparent p-4 min-h-[280px]">
         <svg
           viewBox={nigeriaMap.viewBox}
           className="h-56 w-full max-w-md opacity-75"
@@ -193,7 +193,7 @@ export function NigeriaMembershipMap({
   }
 
   return (
-    <div className="relative flex flex-col justify-between rounded-xl bg-[#faf7f0]/60 p-2 min-h-[290px]">
+    <div className="relative flex flex-col justify-between rounded-xl bg-transparent p-2 min-h-[290px]">
       {activeState && (
         <div
           role="status"
@@ -278,7 +278,7 @@ export function NigeriaMembershipMap({
                   fill="#16241b"
                   fontSize={16}
                   fontWeight={600}
-                  stroke="#faf7f0"
+                  stroke="#ffffff"
                   strokeWidth={3}
                   paintOrder="stroke"
                 >
