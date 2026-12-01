@@ -637,6 +637,24 @@ export default function MediaGalleryPage() {
     }
   };
 
+  const handleBulkDelete = async () => {
+    if (selectedMediaIds.length === 0) return;
+    const targets = [...selectedMediaIds];
+    const results = await Promise.allSettled(
+      targets.map((id) => api.delete(`/gallery/photos/${id}`)),
+    );
+    const deletedCount = results.filter((r) => r.status === 'fulfilled').length;
+    const failedCount = results.length - deletedCount;
+
+    toast({
+      variant: failedCount > 0 ? 'warning' : 'success',
+      title: `Deleted ${deletedCount} media item(s)`,
+      description: failedCount > 0 ? `${failedCount} item(s) could not be deleted.` : undefined,
+    });
+    setSelectedMediaIds([]);
+    await refreshCurrentView();
+  };
+
   const handleApproveAllPending = async (albumId: string) => {
     try {
       const res = await api.post<{ succeeded: number; skipped: number }>(
@@ -1249,6 +1267,9 @@ export default function MediaGalleryPage() {
                           >
                             <XCircle className="h-3.5 w-3.5" /> Bulk Reject
                           </Button>
+                          <Button size="sm" variant="danger" onClick={handleBulkDelete}>
+                            <Trash2 className="h-3.5 w-3.5" /> Bulk Delete
+                          </Button>
                         </div>
                       )}
                     </div>
@@ -1318,50 +1339,43 @@ export default function MediaGalleryPage() {
                               </p>
                             </div>
 
-                            <div className="mt-2 flex flex-wrap gap-1">
+                            <div className="mt-2 flex w-full items-center overflow-hidden rounded-lg border border-[#dad3c4] divide-x divide-[#dad3c4] text-[10px] font-medium">
                               {item.status !== 'approved' && (
-                                <Button
-                                  size="sm"
-                                  variant="emerald"
+                                <button
+                                  type="button"
                                   onClick={() => handleApprovePhoto(item.id)}
+                                  className="flex-1 bg-[#eaf6ee] px-1.5 py-1 text-center text-[#0a542d] transition hover:bg-[#d8efe0]"
                                 >
                                   Approve
-                                </Button>
+                                </button>
                               )}
                               {item.status !== 'rejected' && (
-                                <Button
-                                  size="sm"
-                                  variant="danger"
+                                <button
+                                  type="button"
                                   onClick={() =>
                                     setRejectTarget({ mode: 'single', photoId: item.id })
                                   }
+                                  className="flex-1 bg-[#fdeceb] px-1.5 py-1 text-center text-[#9c261d] transition hover:bg-[#fad8d6]"
                                 >
                                   Reject
-                                </Button>
+                                </button>
                               )}
-                              <Button
-                                size="sm"
-                                variant="secondary"
+                              <button
+                                type="button"
                                 onClick={() => handleToggleVerify(item)}
+                                className="flex-1 bg-white px-1.5 py-1 text-center text-[#16241b] transition hover:bg-[#f6f1e6]"
                               >
-                                {item.verificationStatus === 'VERIFIED' ? (
-                                  <>
-                                    <ShieldOff className="h-3 w-3" /> Unverify
-                                  </>
-                                ) : (
-                                  <>
-                                    <ShieldCheck className="h-3 w-3" /> Verify
-                                  </>
-                                )}
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="ghost"
+                                {item.verificationStatus === 'VERIFIED' ? 'Unverify' : 'Verify'}
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => handleDeleteMedia(item.id)}
                                 title="Delete media"
+                                aria-label="Delete media"
+                                className="flex items-center justify-center bg-white px-2 py-1 text-[#9c261d] transition hover:bg-[#fdeceb]"
                               >
-                                <Trash2 className="h-3.5 w-3.5 text-[#9c261d]" />
-                              </Button>
+                                <Trash2 className="h-3 w-3" />
+                              </button>
                             </div>
                           </div>
                         </div>
