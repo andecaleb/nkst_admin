@@ -28,6 +28,7 @@ import {
 } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/toast';
 import { formatDateTime, formatEnumLabel } from '@/lib/format';
+import { NigeriaMembershipMap } from '@/components/dashboard/NigeriaMembershipMap';
 import type { AdminCounts, ChurchRecord, ModerationActionEntry } from '@/types/api';
 
 export default function DashboardPage() {
@@ -232,9 +233,9 @@ export default function DashboardPage() {
           </div>
 
           {/* Breakdowns Grid */}
-          <div className="grid gap-6 lg:grid-cols-3">
+          <div className="grid gap-6 lg:grid-cols-12">
             {/* Verification State Breakdown */}
-            <Card className="p-5">
+            <Card className="p-5 lg:col-span-3">
               <h2 className="text-sm font-semibold text-[#16241b]">
                 Members by Verification State
               </h2>
@@ -271,38 +272,24 @@ export default function DashboardPage() {
               </div>
             </Card>
 
-            {/* Members by State */}
-            <Card className="p-5">
+            {/* Members by State (Nigeria SVG Map) */}
+            <Card className="p-5 lg:col-span-5">
               <h2 className="text-sm font-semibold text-[#16241b]">Members by State</h2>
               <p className="mt-0.5 text-xs text-[#56635a]">
                 Geographic distribution across Nigeria
               </p>
-              <div className="mt-4 space-y-2.5 max-h-64 overflow-y-auto pr-1">
-                {counts?.membersByState.length ? (
-                  [...counts.membersByState]
-                    .sort((a, b) => b.count - a.count)
-                    .map((row) => (
-                      <div
-                        key={row.state}
-                        className="flex items-center justify-between rounded-lg border border-[#ece7dc] bg-[#faf7f0] px-3 py-2 text-xs"
-                      >
-                        <span className="text-[#16241b]">{row.state || 'Unspecified'}</span>
-                        <span className="font-mono text-[#0a542d]">{row.count}</span>
-                      </div>
-                    ))
-                ) : (
-                  <p className="text-xs text-[#56635a]">No state data available.</p>
-                )}
+              <div className="mt-3">
+                <NigeriaMembershipMap data={counts?.membersByState ?? []} />
               </div>
             </Card>
 
             {/* Members by Church */}
-            <Card className="p-5">
+            <Card className="p-5 lg:col-span-4">
               <h2 className="text-sm font-semibold text-[#16241b]">Members by Church</h2>
               <p className="mt-0.5 text-xs text-[#56635a]">
                 Congregation headcount in your scope
               </p>
-              <div className="mt-4 space-y-2.5 max-h-64 overflow-y-auto pr-1">
+              <div className="mt-4 space-y-2.5 max-h-80 overflow-y-auto pr-1">
                 {counts?.membersByChurch.length ? (
                   [...counts.membersByChurch]
                     .sort((a, b) => b.count - a.count)
