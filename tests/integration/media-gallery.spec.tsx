@@ -203,8 +203,18 @@ describe('Integration: Media Gallery', () => {
     await user.click(moderateButtons[0]);
 
     await waitFor(() => {
-      expect(screen.getByText('Choir Procession')).toBeInTheDocument();
+      expect(screen.getByAltText('Choir Procession')).toBeInTheDocument();
     });
+
+    // Verify bottom-right toggle icon buttons & tooltips are rendered
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reject' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Unverified (Click to Verify)' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Verified (Click to Unverify)' }),
+    ).toBeInTheDocument();
 
     // Select first media item and click Bulk Approve
     const checkbox = screen.getByLabelText('Select media Choir Procession');

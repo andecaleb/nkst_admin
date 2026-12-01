@@ -1287,96 +1287,123 @@ export default function MediaGalleryPage() {
                       {selectedAlbum.photos.map((item, idx) => (
                         <div
                           key={item.id}
-                          className="flex flex-col overflow-hidden rounded-xl border border-[#e4dfd3] bg-white"
+                          className="relative aspect-[5/3] w-full overflow-hidden rounded-xl border border-[#e4dfd3] bg-black"
                         >
-                          <div className="relative aspect-[5/3] w-full overflow-hidden bg-black">
-                            <AuthorizedMediaImage
-                              src={resolveMediaUrl(
-                                item.mediaType === 'VIDEO'
-                                  ? item.thumbnailUrl || item.fileUrl
-                                  : item.thumbnailUrl || item.fileUrl,
-                              )}
-                              alt={item.caption || 'Album media'}
-                              className="h-full w-full cursor-pointer object-cover object-center"
-                              onClick={() => {
-                                setLightboxItems(selectedAlbum.photos);
-                                setLightboxIndex(idx);
-                                setLightboxOpen(true);
-                              }}
+                          <AuthorizedMediaImage
+                            src={resolveMediaUrl(
+                              item.mediaType === 'VIDEO'
+                                ? item.thumbnailUrl || item.fileUrl
+                                : item.thumbnailUrl || item.fileUrl,
+                            )}
+                            alt={item.caption || 'Album media'}
+                            className="h-full w-full cursor-pointer object-cover object-center"
+                            onClick={() => {
+                              setLightboxItems(selectedAlbum.photos);
+                              setLightboxIndex(idx);
+                              setLightboxOpen(true);
+                            }}
+                          />
+                          <div className="absolute left-1.5 top-1.5 flex items-center gap-1">
+                            <input
+                              type="checkbox"
+                              aria-label={`Select media ${item.caption || item.id}`}
+                              checked={selectedMediaIds.includes(item.id)}
+                              onChange={() => toggleSelectMedia(item.id)}
+                              className="h-3.5 w-3.5 rounded border-white/60"
                             />
-                            <div className="absolute left-1.5 top-1.5 flex items-center gap-1">
-                              <input
-                                type="checkbox"
-                                aria-label={`Select media ${item.caption || item.id}`}
-                                checked={selectedMediaIds.includes(item.id)}
-                                onChange={() => toggleSelectMedia(item.id)}
-                                className="h-3.5 w-3.5 rounded border-white/60"
-                              />
-                              {item.mediaType === 'VIDEO' && (
-                                <Badge tone="gold">
-                                  <Film className="h-3 w-3" /> Video
-                                </Badge>
-                              )}
-                            </div>
+                            {item.mediaType === 'VIDEO' && (
+                              <Badge tone="gold">
+                                <Film className="h-3 w-3" /> Video
+                              </Badge>
+                            )}
+                            {item.hasMinors && <Badge tone="amber">Minors</Badge>}
                           </div>
 
-                          <div className="flex flex-1 flex-col justify-between p-2 text-[11px]">
-                            <div>
-                              <div className="mb-1 flex flex-wrap gap-1">
-                                <Badge tone={statusTone(item.status)}>{item.status}</Badge>
-                                <Badge
-                                  tone={statusTone(item.verificationStatus || 'UNVERIFIED')}
-                                >
-                                  {item.verificationStatus || 'UNVERIFIED'}
-                                </Badge>
-                                {item.hasMinors && <Badge tone="amber">Minors</Badge>}
-                              </div>
-                              <p className="truncate font-medium text-[#16241b]">
-                                {item.caption || 'Untitled media'}
-                              </p>
-                              <p className="mt-0.5 truncate text-[10px] text-[#56635a]">
-                                {item.uploader?.fullName || 'Church Admin'}
-                              </p>
-                            </div>
-
-                            <div className="mt-2 flex w-full items-center overflow-hidden rounded-lg border border-[#dad3c4] divide-x divide-[#dad3c4] text-[10px] font-medium">
-                              {item.status !== 'approved' && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleApprovePhoto(item.id)}
-                                  className="flex-1 bg-[#eaf6ee] px-1.5 py-1 text-center text-[#0a542d] transition hover:bg-[#d8efe0]"
-                                >
-                                  Approve
-                                </button>
-                              )}
-                              {item.status !== 'rejected' && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setRejectTarget({ mode: 'single', photoId: item.id })
-                                  }
-                                  className="flex-1 bg-[#fdeceb] px-1.5 py-1 text-center text-[#9c261d] transition hover:bg-[#fad8d6]"
-                                >
+                          {/* Bottom-right stacked toggle icon buttons with hover tooltips */}
+                          <div className="absolute bottom-1.5 right-1.5 flex items-center gap-1 rounded-lg bg-black/70 p-1 backdrop-blur-xs">
+                            {item.status === 'approved' ? (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setRejectTarget({ mode: 'single', photoId: item.id });
+                                }}
+                                title="Reject"
+                                aria-label="Reject"
+                                className="group/btn relative rounded p-1 text-[#f87171] transition hover:bg-white/15"
+                              >
+                                <XCircle className="h-3.5 w-3.5" />
+                                <span className="pointer-events-none absolute bottom-full right-0 mb-1 hidden whitespace-nowrap rounded bg-[#0d120f] px-1.5 py-0.5 text-[10px] font-medium text-white shadow group-hover/btn:block">
                                   Reject
-                                </button>
+                                </span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleApprovePhoto(item.id);
+                                }}
+                                title="Approve"
+                                aria-label="Approve"
+                                className="group/btn relative rounded p-1 text-[#4ade80] transition hover:bg-white/15"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                <span className="pointer-events-none absolute bottom-full right-0 mb-1 hidden whitespace-nowrap rounded bg-[#0d120f] px-1.5 py-0.5 text-[10px] font-medium text-white shadow group-hover/btn:block">
+                                  Approve
+                                </span>
+                              </button>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleToggleVerify(item);
+                              }}
+                              title={
+                                item.verificationStatus === 'VERIFIED'
+                                  ? 'Verified (Click to Unverify)'
+                                  : 'Unverified (Click to Verify)'
+                              }
+                              aria-label={
+                                item.verificationStatus === 'VERIFIED'
+                                  ? 'Verified (Click to Unverify)'
+                                  : 'Unverified (Click to Verify)'
+                              }
+                              className={`group/btn relative rounded p-1 transition hover:bg-white/15 ${
+                                item.verificationStatus === 'VERIFIED'
+                                  ? 'text-[#34d399]'
+                                  : 'text-[#fbbf24]'
+                              }`}
+                            >
+                              {item.verificationStatus === 'VERIFIED' ? (
+                                <ShieldCheck className="h-3.5 w-3.5" />
+                              ) : (
+                                <ShieldOff className="h-3.5 w-3.5" />
                               )}
-                              <button
-                                type="button"
-                                onClick={() => handleToggleVerify(item)}
-                                className="flex-1 bg-white px-1.5 py-1 text-center text-[#16241b] transition hover:bg-[#f6f1e6]"
-                              >
-                                {item.verificationStatus === 'VERIFIED' ? 'Unverify' : 'Verify'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteMedia(item.id)}
-                                title="Delete media"
-                                aria-label="Delete media"
-                                className="flex items-center justify-center bg-white px-2 py-1 text-[#9c261d] transition hover:bg-[#fdeceb]"
-                              >
-                                <Trash2 className="h-3 w-3" />
-                              </button>
-                            </div>
+                              <span className="pointer-events-none absolute bottom-full right-0 mb-1 hidden whitespace-nowrap rounded bg-[#0d120f] px-1.5 py-0.5 text-[10px] font-medium text-white shadow group-hover/btn:block">
+                                {item.verificationStatus === 'VERIFIED'
+                                  ? 'Verified (Unverify)'
+                                  : 'Unverified (Verify)'}
+                              </span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDeleteMedia(item.id);
+                              }}
+                              title="Delete"
+                              aria-label="Delete"
+                              className="group/btn relative rounded p-1 text-[#f87171] transition hover:bg-white/15"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              <span className="pointer-events-none absolute bottom-full right-0 mb-1 hidden whitespace-nowrap rounded bg-[#0d120f] px-1.5 py-0.5 text-[10px] font-medium text-white shadow group-hover/btn:block">
+                                Delete
+                              </span>
+                            </button>
                           </div>
                         </div>
                       ))}
