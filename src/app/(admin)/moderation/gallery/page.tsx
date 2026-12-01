@@ -139,7 +139,6 @@ export default function MediaGalleryPage() {
   const [albumForm, setAlbumForm] = useState({
     title: '',
     description: '',
-    eventName: '',
     eventDate: '',
     churchId: '',
   });
@@ -149,19 +148,18 @@ export default function MediaGalleryPage() {
   const [uploadModalAlbumId, setUploadModalAlbumId] = useState<string | null>(null);
   const [uploadFiles, setUploadFiles] = useState<File[]>([]);
   const [uploadMeta, setUploadMeta] = useState<{
-    caption: string;
-    category: PhotoCategory;
-    eventName: string;
     hasMinors: boolean;
     consentConfirmed: boolean;
   }>({
-    caption: '',
-    category: 'events',
-    eventName: '',
     hasMinors: false,
     consentConfirmed: true,
   });
   const [uploadingPhotos, setUploadingPhotos] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<{
+    current: number;
+    total: number;
+    percent: number;
+  } | null>(null);
 
   // Add Video Link modal
   const [videoModalAlbumId, setVideoModalAlbumId] = useState<string | null>(null);
@@ -353,12 +351,12 @@ export default function MediaGalleryPage() {
 
   // Album Create / Edit
   const openCreateAlbum = () => {
+    const today = new Date().toISOString().slice(0, 10);
     setEditingAlbum(null);
     setAlbumForm({
       title: '',
       description: '',
-      eventName: '',
-      eventDate: '',
+      eventDate: today,
       churchId: effectiveChurchId || churchOptions[0]?.id || '',
     });
     setAlbumModalOpen(true);
@@ -369,7 +367,6 @@ export default function MediaGalleryPage() {
     setAlbumForm({
       title: album.title,
       description: album.description || '',
-      eventName: album.eventName || '',
       eventDate: album.eventDate ? album.eventDate.slice(0, 10) : '',
       churchId: album.churchId || effectiveChurchId || '',
     });
@@ -385,7 +382,6 @@ export default function MediaGalleryPage() {
         await api.patch(`/gallery/admin/albums/${editingAlbum.id}`, {
           title: albumForm.title.trim(),
           description: albumForm.description.trim() || undefined,
-          eventName: albumForm.eventName.trim() || undefined,
           eventDate: albumForm.eventDate || undefined,
         });
         toast({ variant: 'success', title: 'Album updated' });
@@ -399,7 +395,6 @@ export default function MediaGalleryPage() {
         await api.post(`/gallery/churches/${targetChurch}/albums`, {
           title: albumForm.title.trim(),
           description: albumForm.description.trim() || undefined,
-          eventName: albumForm.eventName.trim() || undefined,
           eventDate: albumForm.eventDate || undefined,
         });
         toast({ variant: 'success', title: 'Official album created' });
@@ -432,52 +427,108 @@ export default function MediaGalleryPage() {
     }
   };
 
-  // Multi-file photo upload
+  // Multi-file photo upload with per-file progress bar & counter
+  const uploadSingleFileWithProgress = (
+    albumId: string,
+    file: File,
+    token: string | null,
+    onFileProgress: (fraction: number) => void,
+  ): Promise<{ uploaded: any[]; failed: Array<{ fileName: string; error: string }> }> =>
+    new Promise((resolve, reject) => {
+      const formData = new FormData();
+      formData.append('files', file);
+      formData.append('hasMinors', String(uploadMeta.hasMinors));
+      formData.append('consentConfirmed', String(uploadMeta.consentConfirmed));
+
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `${api.baseUrl}/gallery/albums/${albumId}/photos/upload`);
+      if (token) {
+        xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+      }
+      xhr.upload.onprogress = (evt) => {
+        if (evt.lengthComputable && evt.total > 0) {
+          onFileProgress(evt.loaded / evt.total);
+        }
+      };
+      xhr.onload = () => {
+        try {
+          const payload = JSON.parse(xhr.responseText || '{}');
+          if (xhr.status >= 200 && xhr.status < 300) {
+            const data = payload?.data ?? payload;
+            resolve({
+              uploaded: data?.uploaded ?? [],
+              failed: data?.failed ?? [],
+            });
+          } else {
+            reject(new ApiError(xhr.status, payload?.message || 'Upload failed', payload));
+          }
+        } catch {
+          reject(new ApiError(xhr.status, 'Invalid server response'));
+        }
+      };
+      xhr.onerror = () => reject(new ApiError(0, 'Network error while uploading image'));
+      xhr.send(formData);
+    });
+
   const handleUploadPhotos = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!uploadModalAlbumId || uploadFiles.length === 0) return;
     setUploadingPhotos(true);
+    const total = uploadFiles.length;
+    setUploadProgress({ current: 0, total, percent: 0 });
     try {
-      const formData = new FormData();
-      uploadFiles.forEach((f) => formData.append('files', f));
-      if (uploadMeta.caption.trim()) formData.append('caption', uploadMeta.caption.trim());
-      formData.append('category', uploadMeta.category);
-      if (uploadMeta.eventName.trim()) formData.append('eventName', uploadMeta.eventName.trim());
-      formData.append('hasMinors', String(uploadMeta.hasMinors));
-      formData.append('consentConfirmed', String(uploadMeta.consentConfirmed));
-
       const token = tokenStorage.getAccessToken();
-      const response = await fetch(
-        `${api.baseUrl}/gallery/albums/${uploadModalAlbumId}/photos/upload`,
-        {
-          method: 'POST',
-          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-          body: formData,
-        },
-      );
-      const payload = await response.json();
-      if (!response.ok) {
-        throw new ApiError(response.status, payload?.message || 'Upload failed', payload);
+      let uploadedCount = 0;
+      const failedItems: Array<{ fileName: string; error: string }> = [];
+
+      for (let i = 0; i < total; i++) {
+        const file = uploadFiles[i];
+        setUploadProgress({
+          current: i + 1,
+          total,
+          percent: Math.round((i / total) * 100),
+        });
+        try {
+          const res = await uploadSingleFileWithProgress(
+            uploadModalAlbumId,
+            file,
+            token,
+            (fraction) => {
+              const overall = Math.round(((i + fraction) / total) * 100);
+              setUploadProgress({ current: i + 1, total, percent: overall });
+            },
+          );
+          uploadedCount += res.uploaded.length;
+          if (res.failed.length > 0) failedItems.push(...res.failed);
+        } catch (err) {
+          failedItems.push({
+            fileName: file.name,
+            error: err instanceof ApiError ? err.message : 'Upload failed',
+          });
+        }
+        setUploadProgress({
+          current: i + 1,
+          total,
+          percent: Math.round(((i + 1) / total) * 100),
+        });
       }
 
-      const data = payload?.data ?? payload;
-      const uploadedCount = data?.uploaded?.length ?? 0;
-      const failedCount = data?.failed?.length ?? 0;
-
+      const failedCount = failedItems.length;
       toast({
         variant: failedCount > 0 ? 'warning' : 'success',
         title: `Uploaded ${uploadedCount} image(s)`,
         description:
           failedCount > 0
-            ? `${failedCount} file(s) failed: ${data.failed.map((f: any) => f.fileName).join(', ')}`
+            ? `${failedCount} file(s) failed: ${failedItems.map((f) => f.fileName).join(', ')}`
             : 'Stored in AVIF format with original dimensions preserved.',
       });
 
+      const targetId = uploadModalAlbumId;
       setUploadModalAlbumId(null);
       setUploadFiles([]);
       await refreshCurrentView();
-      if (selectedAlbum?.id === uploadModalAlbumId || !selectedAlbum) {
-        await loadAlbumDetail(uploadModalAlbumId);
+      if (selectedAlbum?.id === targetId || !selectedAlbum) {
+        await loadAlbumDetail(targetId);
       }
     } catch (err) {
       toast({
@@ -487,6 +538,7 @@ export default function MediaGalleryPage() {
       });
     } finally {
       setUploadingPhotos(false);
+      setUploadProgress(null);
     }
   };
 
@@ -1598,22 +1650,13 @@ export default function MediaGalleryPage() {
               onChange={(e) => setAlbumForm((f) => ({ ...f, description: e.target.value }))}
             />
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <FieldLabel>Event Name</FieldLabel>
-              <Input
-                value={albumForm.eventName}
-                onChange={(e) => setAlbumForm((f) => ({ ...f, eventName: e.target.value }))}
-              />
-            </div>
-            <div>
-              <FieldLabel>Event Date</FieldLabel>
-              <Input
-                type="date"
-                value={albumForm.eventDate}
-                onChange={(e) => setAlbumForm((f) => ({ ...f, eventDate: e.target.value }))}
-              />
-            </div>
+          <div>
+            <FieldLabel>Event Date</FieldLabel>
+            <Input
+              type="date"
+              value={albumForm.eventDate}
+              onChange={(e) => setAlbumForm((f) => ({ ...f, eventDate: e.target.value }))}
+            />
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="secondary" onClick={() => setAlbumModalOpen(false)}>
@@ -1649,37 +1692,6 @@ export default function MediaGalleryPage() {
               </p>
             )}
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <FieldLabel>Category</FieldLabel>
-              <Select
-                value={uploadMeta.category}
-                onChange={(e) =>
-                  setUploadMeta((m) => ({ ...m, category: e.target.value as PhotoCategory }))
-                }
-              >
-                {Object.entries(PHOTO_CATEGORY_LABELS).map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <div>
-              <FieldLabel>Event Name (optional)</FieldLabel>
-              <Input
-                value={uploadMeta.eventName}
-                onChange={(e) => setUploadMeta((m) => ({ ...m, eventName: e.target.value }))}
-              />
-            </div>
-          </div>
-          <div>
-            <FieldLabel>Caption (optional)</FieldLabel>
-            <Input
-              value={uploadMeta.caption}
-              onChange={(e) => setUploadMeta((m) => ({ ...m, caption: e.target.value }))}
-            />
-          </div>
           <div className="flex flex-col gap-2 text-xs text-[#16241b]">
             <label className="flex items-center gap-2">
               <input
@@ -1700,6 +1712,22 @@ export default function MediaGalleryPage() {
               Consent confirmed for church publication
             </label>
           </div>
+          {uploadingPhotos && uploadProgress && (
+            <div className="space-y-1.5 rounded-lg border border-[#e4dfd3] bg-[#faf7f0] p-3">
+              <div className="flex items-center justify-between text-xs font-medium text-[#16241b]">
+                <span>
+                  Uploading {uploadProgress.current} of {uploadProgress.total} image(s)...
+                </span>
+                <span>{uploadProgress.percent}%</span>
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded-full bg-[#e4dfd3]">
+                <div
+                  className="h-full rounded-full bg-[#0a542d] transition-all duration-200"
+                  style={{ width: `${uploadProgress.percent}%` }}
+                />
+              </div>
+            </div>
+          )}
           <div className="flex justify-end gap-2 pt-2">
             <Button
               type="button"
