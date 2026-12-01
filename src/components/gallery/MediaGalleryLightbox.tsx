@@ -94,7 +94,7 @@ export function MediaGalleryLightbox({
           </button>
         </div>
 
-        {/* 800x600 (4:3) Pure Black Presentation Stage */}
+        {/* Centered Presentation Stage */}
         <div className="relative flex aspect-[4/3] w-full items-center justify-center bg-black">
           {isVideo ? (
             <iframe
@@ -109,7 +109,7 @@ export function MediaGalleryLightbox({
             <img
               src={mediaSrc}
               alt={item.caption || 'Gallery media'}
-              className="h-full w-full object-contain"
+              className="max-h-full max-w-full object-contain"
             />
           )}
 

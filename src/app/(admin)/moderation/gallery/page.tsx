@@ -469,7 +469,7 @@ export default function MediaGalleryPage() {
         description:
           failedCount > 0
             ? `${failedCount} file(s) failed: ${data.failed.map((f: any) => f.fileName).join(', ')}`
-            : 'Processed to 800×600 black-canvas presentation format.',
+            : 'Stored in AVIF format with original dimensions preserved.',
       });
 
       setUploadModalAlbumId(null);
@@ -1215,7 +1215,7 @@ export default function MediaGalleryPage() {
                           key={item.id}
                           className="flex flex-col overflow-hidden rounded-xl border border-[#e4dfd3] bg-white"
                         >
-                          <div className="relative aspect-[4/3] w-full bg-black">
+                          <div className="relative flex aspect-[4/3] w-full items-center justify-center bg-black">
                             <img
                               src={resolveMediaUrl(
                                 item.mediaType === 'VIDEO'
@@ -1223,7 +1223,7 @@ export default function MediaGalleryPage() {
                                   : item.thumbnailUrl || item.fileUrl,
                               )}
                               alt={item.caption || 'Album media'}
-                              className="h-full w-full cursor-pointer object-contain"
+                              className="max-h-full max-w-full cursor-pointer object-contain"
                               onClick={() => {
                                 setLightboxItems(selectedAlbum.photos);
                                 setLightboxIndex(idx);
@@ -1338,11 +1338,11 @@ export default function MediaGalleryPage() {
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {queuePhotos.map((p, idx) => (
                 <Card key={p.id} className="overflow-hidden border-[#e4dfd3]">
-                  <div className="relative aspect-[4/3] bg-black">
+                  <div className="relative flex aspect-[4/3] items-center justify-center bg-black">
                     <img
                       src={resolveMediaUrl(p.thumbnailUrl || p.fileUrl)}
                       alt={p.caption || 'Pending media'}
-                      className="h-full w-full cursor-pointer object-contain"
+                      className="max-h-full max-w-full cursor-pointer object-contain"
                       onClick={() => {
                         setLightboxItems(queuePhotos);
                         setLightboxIndex(idx);
@@ -1633,18 +1633,18 @@ export default function MediaGalleryPage() {
       >
         <form onSubmit={handleUploadPhotos} className="space-y-3">
           <div>
-            <FieldLabel required>Select Images (JPEG, PNG, WebP — max 10 MB each)</FieldLabel>
+            <FieldLabel required>Select Images (JPEG, PNG, WebP, AVIF — max 10 MB each)</FieldLabel>
             <input
               type="file"
               multiple
-              accept="image/jpeg,image/png,image/webp"
+              accept="image/jpeg,image/png,image/webp,image/avif"
               onChange={(e) => setUploadFiles(Array.from(e.target.files || []))}
               className="mt-1 block w-full text-xs text-[#16241b] file:mr-3 file:rounded-lg file:border-0 file:bg-[#eaf6ee] file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-[#0a542d]"
             />
             {uploadFiles.length > 0 && (
               <p className="mt-1 text-[11px] text-[#56635a]">
-                {uploadFiles.length} file(s) selected — server will render each to 800×600 on black
-                canvas.
+                {uploadFiles.length} file(s) selected — stored in AVIF format to retain quality and
+                reduce size.
               </p>
             )}
           </div>
