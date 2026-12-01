@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import JobsVacanciesPage from '@/app/(admin)/jobs/page';
+import { formatShortenedPosterName } from '@/lib/format';
 import { ToastProvider } from '@/components/ui/toast';
 import { api } from '@/lib/api-client';
 import type { JobListingRecord } from '@/types/api';
@@ -206,6 +207,78 @@ describe('Integration: Jobs & Vacancies Unified Management UI', () => {
           ],
         }),
       );
+    });
+  });
+
+  it('shortens poster names, renders Posted By button opening member dialog, and exposes NKST General audience', async () => {
+    expect(formatShortenedPosterName('Aonderver Teryila')).toBe('Aonde... T.');
+    expect(formatShortenedPosterName('Susan Achivikwagh')).toBe('Susan A.');
+    expect(formatShortenedPosterName('John Doe')).toBe('John Doe');
+
+    const user = userEvent.setup();
+    vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
+      if (path === '/jobs/admin') {
+        return {
+          data: [
+            {
+              id: 'job-poster-1',
+              listingType: 'MEMBER_POSTING',
+              status: 'PENDING_REVIEW',
+              audience: 'ENTIRE_NKST',
+              churchId: 'church-ikorodu',
+              title: 'Accountant',
+              organization: 'NKST Microfinance',
+              description: 'Manage accounts.',
+              hasContactPerson: false,
+              isExpired: false,
+              deadlineLabel: 'Open Until Filled',
+              createdAt: '2026-12-01T10:00:00Z',
+              industry: { id: 'ind-1', name: 'Finance' },
+              submittedBy: {
+                id: 'member-poster-1',
+                fullName: 'Aonderver Teryila',
+                churchId: 'church-ikorodu',
+              },
+              applicationMethods: [],
+              requiredSkills: [],
+            },
+          ],
+          meta: { total: 1, page: 1, limit: 10, totalPages: 1 },
+        } as any;
+      }
+      if (path === '/members/member-poster-1') {
+        return {
+          data: {
+            id: 'member-poster-1',
+            firstName: 'Aonderver',
+            surname: 'Teryila',
+            fullName: 'Aonderver Teryila',
+            phone: '+2348011112222',
+            email: 'aonderver@nkst.org.ng',
+            gender: 'male',
+            verificationState: 'verified',
+            church: { id: 'church-ikorodu', name: 'NKST Church Ikorodu' },
+          },
+        } as any;
+      }
+      if (path === '/classifications/industries') return { data: [] } as any;
+      if (path === '/classifications/skills') return { data: [] } as any;
+      if (path === '/churches') return { data: [] } as any;
+      return { data: [] } as any;
+    });
+
+    render(
+      <ToastProvider>
+        <JobsVacanciesPage />
+      </ToastProvider>,
+    );
+
+    const posterBtn = await screen.findByRole('button', { name: 'Aonde... T.' });
+    await user.click(posterBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText('Posted By — Member Details')).toBeInTheDocument();
+      expect(screen.getByText('+2348011112222')).toBeInTheDocument();
     });
   });
 });

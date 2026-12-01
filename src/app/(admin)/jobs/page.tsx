@@ -38,7 +38,7 @@ import {
   statusTone,
 } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/toast';
-import { formatDate, formatEnumLabel } from '@/lib/format';
+import { formatDate, formatEnumLabel, formatShortenedPosterName } from '@/lib/format';
 import { NIGERIA_STATES, NIGERIA_STATES_LGAS } from '@/lib/nigeria-locations';
 import type {
   ChurchRecord,
@@ -50,6 +50,7 @@ import type {
   JobListingRecord,
   JobListingStatus,
   JobListingType,
+  MemberProfile,
   PaginationMeta,
   SkillRecord,
 } from '@/types/api';
@@ -152,6 +153,28 @@ export default function JobsVacanciesPage() {
   const [publishAudience, setPublishAudience] = useState<JobAudience>('CHURCH_ONLY');
   const [publishChurchId, setPublishChurchId] = useState('');
   const [publishing, setPublishing] = useState(false);
+
+  const [posterModalOpen, setPosterModalOpen] = useState(false);
+  const [loadingPoster, setLoadingPoster] = useState(false);
+  const [posterDetail, setPosterDetail] = useState<MemberProfile | null>(null);
+
+  const openPosterModal = async (memberId: string) => {
+    setPosterModalOpen(true);
+    setLoadingPoster(true);
+    setPosterDetail(null);
+    try {
+      const res = await api.get<MemberProfile>(`/members/${memberId}`);
+      setPosterDetail(res.data);
+    } catch (err) {
+      setPosterModalOpen(false);
+      toast.error(
+        'Failed to load member details',
+        err instanceof ApiError ? err.message : undefined,
+      );
+    } finally {
+      setLoadingPoster(false);
+    }
+  };
 
   const loadLookups = useCallback(async () => {
     try {
@@ -381,10 +404,7 @@ export default function JobsVacanciesPage() {
       contactPhone: form.hasContactPerson ? form.contactPhone.trim() : null,
       contactEmail: form.hasContactPerson ? form.contactEmail.trim() : null,
       audience: form.audience,
-      churchId:
-        form.audience === 'CHURCH_ONLY'
-          ? form.churchId || scopedChurchId || administeredChurchIds[0]
-          : undefined,
+      churchId: form.churchId || scopedChurchId || administeredChurchIds[0] || undefined,
       skillIds: form.skillIds,
       applicationMethods: applicationMethods.map((m) => ({
         methodType: m.methodType,
@@ -480,7 +500,7 @@ export default function JobsVacanciesPage() {
     try {
       await api.patch(`/jobs/${publishTarget.id}/publish`, {
         audience: publishAudience,
-        churchId: publishAudience === 'CHURCH_ONLY' ? publishChurchId || undefined : undefined,
+        churchId: publishChurchId || publishTarget.churchId || undefined,
       });
       toast.success('Job listing published');
       setPublishTarget(null);
@@ -625,7 +645,7 @@ export default function JobsVacanciesPage() {
           >
             <option value="">All Audiences</option>
             <option value="CHURCH_ONLY">Church Members Only</option>
-            <option value="ENTIRE_NKST">Entire NKST Community</option>
+            <option value="ENTIRE_NKST">NKST General</option>
           </Select>
 
           <Select
@@ -771,6 +791,7 @@ export default function JobsVacanciesPage() {
                   <th className="px-3 py-3">Industry</th>
                   <th className="px-3 py-3">Application Deadline</th>
                   <th className="px-3 py-3">Status</th>
+                  <th className="px-3 py-3">Posted By</th>
                   <th className="px-3 py-3 text-right">Actions</th>
                 </tr>
               </thead>
@@ -823,6 +844,21 @@ export default function JobsVacanciesPage() {
                         <Badge tone={statusTone(job.status)}>
                           {STATUS_LABEL[job.status] || job.status}
                         </Badge>
+                      </td>
+
+                      <td className="px-3 py-3 whitespace-nowrap">
+                        {job.submittedBy ? (
+                          <button
+                            type="button"
+                            onClick={() => openPosterModal(job.submittedBy!.id)}
+                            title={job.submittedBy.fullName}
+                            className="font-medium text-[#0a542d] underline decoration-[#0a542d]/40 underline-offset-2 hover:text-[#063b20] cursor-pointer"
+                          >
+                            {formatShortenedPosterName(job.submittedBy.fullName)}
+                          </button>
+                        ) : (
+                          <span className="text-[#56635a]">—</span>
+                        )}
                       </td>
 
                       <td className="px-3 py-3 text-right whitespace-nowrap">
@@ -946,7 +982,7 @@ export default function JobsVacanciesPage() {
                   {STATUS_LABEL[detailJob.status] || detailJob.status}
                 </Badge>
                 <Badge tone={detailJob.audience === 'ENTIRE_NKST' ? 'emerald' : 'neutral'}>
-                  {detailJob.audience === 'ENTIRE_NKST' ? 'Entire NKST' : 'Church Only'}
+                  {detailJob.audience === 'ENTIRE_NKST' ? 'NKST General' : 'Church Members Only'}
                 </Badge>
                 <Badge tone={detailJob.isExpired ? 'danger' : 'gold'}>
                   {detailJob.deadlineLabel}
@@ -1292,14 +1328,12 @@ export default function JobsVacanciesPage() {
                 }
               >
                 <option value="CHURCH_ONLY">Church Members Only</option>
-                {isHqAdmin && (
-                  <option value="ENTIRE_NKST">Entire NKST Community</option>
-                )}
+                <option value="ENTIRE_NKST">NKST General</option>
               </Select>
             </div>
           </div>
 
-          {form.audience === 'CHURCH_ONLY' && isHqAdmin && churches.length > 0 && (
+          {isHqAdmin && churches.length > 0 && (
             <div>
               <FieldLabel>Target Church / Branch</FieldLabel>
               <Select
@@ -1592,11 +1626,11 @@ export default function JobsVacanciesPage() {
               onChange={(e) => setPublishAudience(e.target.value as JobAudience)}
             >
               <option value="CHURCH_ONLY">Church Members Only</option>
-              {isHqAdmin && <option value="ENTIRE_NKST">Entire NKST Community</option>}
+              <option value="ENTIRE_NKST">NKST General</option>
             </Select>
           </div>
 
-          {publishAudience === 'CHURCH_ONLY' && isHqAdmin && churches.length > 0 && (
+          {isHqAdmin && churches.length > 0 && (
             <div>
               <FieldLabel>Target Church</FieldLabel>
               <Select
@@ -1655,6 +1689,73 @@ export default function JobsVacanciesPage() {
         reasonPlaceholder="Enter clear review notes for the submitter..."
         onConfirm={handleReviewReasonSubmit}
       />
+
+      {/* Poster Member Info Dialog */}
+      <Modal
+        open={posterModalOpen}
+        onClose={() => setPosterModalOpen(false)}
+        title="Posted By — Member Details"
+      >
+        {loadingPoster ? (
+          <LoadingRows count={3} />
+        ) : posterDetail ? (
+          <div className="space-y-4 text-xs text-[#16241b]">
+            <div className="flex items-center gap-3">
+              {posterDetail.photoUrl ? (
+                <img
+                  src={posterDetail.photoUrl}
+                  alt={posterDetail.fullName}
+                  className="h-12 w-12 rounded-full border border-[#e4dfd3] object-cover"
+                />
+              ) : (
+                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#eaf6ee] text-sm font-semibold text-[#0a542d]">
+                  {(posterDetail.firstName?.[0] || '') + (posterDetail.surname?.[0] || '')}
+                </div>
+              )}
+              <div>
+                <p className="text-sm font-semibold text-[#16241b]">
+                  {posterDetail.fullName}
+                </p>
+                <p className="text-[#56635a]">
+                  {posterDetail.church?.name || '—'}
+                  {posterDetail.gender ? ` · ${posterDetail.gender}` : ''}
+                </p>
+              </div>
+            </div>
+            <div className="grid gap-2 rounded-xl border border-[#e4dfd3] bg-[#faf7f0] p-3 sm:grid-cols-2">
+              <div>
+                <span className="text-[11px] text-[#56635a]">Phone</span>
+                <p className="font-medium">{posterDetail.phone || '—'}</p>
+              </div>
+              <div>
+                <span className="text-[11px] text-[#56635a]">Email</span>
+                <p className="font-medium break-all">{posterDetail.email || '—'}</p>
+              </div>
+              <div>
+                <span className="text-[11px] text-[#56635a]">Verification</span>
+                <div className="mt-0.5">
+                  <Badge tone={statusTone(posterDetail.verificationState)}>
+                    {posterDetail.verificationState}
+                  </Badge>
+                </div>
+              </div>
+              <div>
+                <span className="text-[11px] text-[#56635a]">Location</span>
+                <p className="font-medium">
+                  {[posterDetail.lga, posterDetail.state].filter(Boolean).join(', ') || '—'}
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end">
+              <Button variant="secondary" size="sm" onClick={() => setPosterModalOpen(false)}>
+                Close
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs text-[#56635a]">Member information unavailable.</p>
+        )}
+      </Modal>
     </div>
   );
 }

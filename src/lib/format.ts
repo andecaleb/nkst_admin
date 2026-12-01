@@ -59,3 +59,23 @@ export function formatWaitingTime(acceptedAt?: string | null, fallbackHours?: nu
 export function isValidUuid(value: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value.trim());
 }
+
+export function formatShortenedPosterName(fullName?: string | null): string {
+  const clean = (fullName || '').trim().replace(/\s+/g, ' ');
+  if (!clean) return '—';
+  if (clean.length <= 10) return clean;
+
+  const parts = clean.split(' ');
+  if (parts.length === 1) {
+    return `${clean.slice(0, 7)}...`;
+  }
+
+  const first = parts[0];
+  const lastInitial = parts[parts.length - 1][0]?.toUpperCase() || '';
+  const abbreviated = `${first} ${lastInitial}.`;
+  if (abbreviated.length <= 10) {
+    return abbreviated;
+  }
+  const keepChars = Math.max(3, 10 - 5);
+  return `${first.slice(0, keepChars)}... ${lastInitial}.`;
+}
