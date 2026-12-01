@@ -99,11 +99,6 @@ const EMPTY_FORM = {
   skillIds: [] as string[],
 };
 
-function autoResizeTextarea(el: HTMLTextAreaElement) {
-  el.style.height = 'auto';
-  el.style.height = `${Math.max(el.scrollHeight, 56)}px`;
-}
-
 export default function JobsVacanciesPage() {
   const { isHqAdmin, isChurchAdmin, can, administeredChurchIds, scopedChurchId } = useAuth();
   const toast = useToast();
@@ -659,12 +654,12 @@ export default function JobsVacanciesPage() {
             onChange={(e) => {
               setDeadlineFilter(
                 e.target.value as
-                  | ''
-                  | 'active'
-                  | 'closing_today'
-                  | 'closing_soon'
-                  | 'open_until_filled'
-                  | 'expired',
+                | ''
+                | 'active'
+                | 'closing_today'
+                | 'closing_soon'
+                | 'open_until_filled'
+                | 'expired',
               );
               setPage(1);
             }}
@@ -774,13 +769,7 @@ export default function JobsVacanciesPage() {
                   <th className="px-3 py-3">Job Title</th>
                   <th className="px-3 py-3">Organization</th>
                   <th className="px-3 py-3">Industry</th>
-                  <th className="px-3 py-3">Listing Type</th>
-                  <th className="px-3 py-3">Contact Person</th>
-                  <th className="px-3 py-3">Posted By</th>
-                  <th className="px-3 py-3">Audience</th>
-                  <th className="px-3 py-3">Date Posted</th>
                   <th className="px-3 py-3">Application Deadline</th>
-                  <th className="px-3 py-3">Availability</th>
                   <th className="px-3 py-3">Status</th>
                   <th className="px-3 py-3 text-right">Actions</th>
                 </tr>
@@ -823,63 +812,11 @@ export default function JobsVacanciesPage() {
                         <Badge tone="neutral">{job.industry?.name || '—'}</Badge>
                       </td>
 
-                      <td className="px-3 py-3 whitespace-nowrap">
-                        <Badge tone={job.listingType === 'ADMIN_VACANCY' ? 'gold' : 'neutral'}>
-                          {job.listingType === 'ADMIN_VACANCY' ? 'Admin Vacancy' : 'Member Posting'}
-                        </Badge>
-                      </td>
-
-                      <td className="px-3 py-3">
-                        {job.contactName ? (
-                          <>
-                            <p className="font-medium text-[#16241b]">{job.contactName}</p>
-                            <p className="text-[11px] text-[#56635a]">{job.contactPosition}</p>
-                          </>
-                        ) : (
-                          <span className="text-[#869189]">—</span>
-                        )}
-                      </td>
-
-                      <td className="px-3 py-3">
-                        <p className="font-medium text-[#16241b]">
-                          {job.submittedBy?.fullName || 'Administrator'}
-                        </p>
-                        {job.church?.name && (
-                          <p className="inline-flex items-center gap-1 text-[11px] text-[#56635a]">
-                            <Building2 className="h-3 w-3 text-[#0a542d]" />
-                            {job.church.name}
-                          </p>
-                        )}
-                      </td>
-
-                      <td className="px-3 py-3 whitespace-nowrap">
-                        <Badge tone={job.audience === 'ENTIRE_NKST' ? 'emerald' : 'neutral'}>
-                          {job.audience === 'ENTIRE_NKST' ? 'Entire NKST' : 'Church Only'}
-                        </Badge>
-                      </td>
-
-                      <td className="px-3 py-3 whitespace-nowrap text-[#56635a]">
-                        {formatDate(job.publishedAt || job.createdAt)}
-                      </td>
-
                       <td className="px-3 py-3 whitespace-nowrap text-[#16241b]">
-                        {job.deadline ? formatDate(job.deadline) : '—'}
-                      </td>
-
-                      <td className="px-3 py-3 whitespace-nowrap">
-                        <Badge
-                          tone={
-                            job.isExpired
-                              ? 'danger'
-                              : job.isClosingToday
-                                ? 'amber'
-                                : job.deadline
-                                  ? 'emerald'
-                                  : 'gold'
-                          }
-                        >
-                          {job.deadlineLabel}
-                        </Badge>
+                        <p>{job.deadline ? formatDate(job.deadline) : 'Open Until Filled'}</p>
+                        {job.deadline && (
+                          <p className="text-[11px] text-[#56635a]">{job.deadlineLabel}</p>
+                        )}
                       </td>
 
                       <td className="px-3 py-3 whitespace-nowrap">
@@ -1199,7 +1136,7 @@ export default function JobsVacanciesPage() {
       <Modal
         open={formOpen}
         onClose={() => !saving && setFormOpen(false)}
-        title={editingJob ? 'Edit Job Listing' : 'Create Admin Vacancy'}
+        title={editingJob ? 'Edit Job Listing' : 'Add Vacancy / Job'}
         description="Publish an official employment opportunity or save an incomplete draft."
         maxWidth="max-w-3xl"
       >
@@ -1263,28 +1200,22 @@ export default function JobsVacanciesPage() {
               <FieldLabel required>Job Description</FieldLabel>
               <Textarea
                 aria-label="Job Description"
-                rows={2}
+                rows={3}
                 value={form.description}
-                onChange={(e) => {
-                  setForm({ ...form, description: e.target.value });
-                  autoResizeTextarea(e.currentTarget);
-                }}
+                onChange={(e) => setForm({ ...form, description: e.target.value })}
                 placeholder="Summarize responsibilities and role scope..."
-                className="min-h-[56px] resize-none overflow-hidden"
+                className="min-h-[88px] max-h-[180px] overflow-y-auto resize-y"
               />
             </div>
             <div>
               <FieldLabel>Required Qualifications (Optional)</FieldLabel>
               <Textarea
                 aria-label="Required Qualifications"
-                rows={2}
+                rows={3}
                 value={form.qualifications}
-                onChange={(e) => {
-                  setForm({ ...form, qualifications: e.target.value });
-                  autoResizeTextarea(e.currentTarget);
-                }}
+                onChange={(e) => setForm({ ...form, qualifications: e.target.value })}
                 placeholder="Optional degrees, certifications, or experience..."
-                className="min-h-[56px] resize-none overflow-hidden"
+                className="min-h-[88px] max-h-[180px] overflow-y-auto resize-y"
               />
             </div>
           </div>
@@ -1395,11 +1326,10 @@ export default function JobsVacanciesPage() {
                     key={sk.id}
                     type="button"
                     onClick={() => toggleSkillInForm(sk.id)}
-                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition cursor-pointer ${
-                      selected
+                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition cursor-pointer ${selected
                         ? 'border-[#0a542d] bg-[#0a542d] text-white'
                         : 'border-[#dad3c4] bg-white text-[#16241b]'
-                    }`}
+                      }`}
                   >
                     {sk.name}
                   </button>
@@ -1422,12 +1352,12 @@ export default function JobsVacanciesPage() {
                     ...(checked
                       ? {}
                       : {
-                          contactName: '',
-                          contactPosition: '',
-                          contactOrganization: '',
-                          contactPhone: '',
-                          contactEmail: '',
-                        }),
+                        contactName: '',
+                        contactPosition: '',
+                        contactOrganization: '',
+                        contactPhone: '',
+                        contactEmail: '',
+                      }),
                   }));
                 }}
                 className="h-4 w-4 rounded border-[#d6cfc0] text-[#0a542d]"
@@ -1589,16 +1519,15 @@ export default function JobsVacanciesPage() {
                 <FieldLabel required>Additional Application Instructions</FieldLabel>
                 <Textarea
                   aria-label="Additional Application Instructions"
-                  rows={2}
+                  rows={3}
                   value={methodsMap.OTHER_INSTRUCTIONS.instructions || ''}
-                  onChange={(e) => {
+                  onChange={(e) =>
                     updateMethodField('OTHER_INSTRUCTIONS', {
                       instructions: e.target.value,
-                    });
-                    autoResizeTextarea(e.currentTarget);
-                  }}
+                    })
+                  }
                   placeholder="Provide instructions for applicants..."
-                  className="min-h-[56px] resize-none overflow-hidden"
+                  className="min-h-[88px] max-h-[180px] overflow-y-auto resize-y"
                 />
               </div>
             )}

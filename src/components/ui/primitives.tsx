@@ -169,7 +169,12 @@ export function Textarea({
   className = '',
   ...props
 }: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea className={`${baseInputClass} min-h-[88px] ${className}`} {...props} />;
+  return (
+    <textarea
+      className={`${baseInputClass} min-h-[88px] max-h-[220px] overflow-y-auto resize-y ${className}`}
+      {...props}
+    />
+  );
 }
 
 export function FieldLabel({

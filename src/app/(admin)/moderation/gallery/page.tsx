@@ -165,14 +165,8 @@ export default function MediaGalleryPage() {
   const [videoModalAlbumId, setVideoModalAlbumId] = useState<string | null>(null);
   const [videoForm, setVideoForm] = useState<{
     externalUrl: string;
-    caption: string;
-    category: PhotoCategory;
-    eventName: string;
   }>({
     externalUrl: '',
-    caption: '',
-    category: 'events',
-    eventName: '',
   });
   const [savingVideo, setSavingVideo] = useState(false);
 
@@ -550,14 +544,11 @@ export default function MediaGalleryPage() {
     try {
       await api.post(`/gallery/albums/${videoModalAlbumId}/videos`, {
         externalUrl: videoForm.externalUrl.trim(),
-        caption: videoForm.caption.trim() || undefined,
-        category: videoForm.category,
-        eventName: videoForm.eventName.trim() || undefined,
       });
       toast({ variant: 'success', title: 'Video link added to album' });
       const targetId = videoModalAlbumId;
       setVideoModalAlbumId(null);
-      setVideoForm({ externalUrl: '', caption: '', category: 'events', eventName: '' });
+      setVideoForm({ externalUrl: '' });
       await refreshCurrentView();
       if (selectedAlbum?.id === targetId) await loadAlbumDetail(targetId);
     } catch (err) {
@@ -1289,20 +1280,35 @@ export default function MediaGalleryPage() {
                           key={item.id}
                           className="relative aspect-[5/3] w-full overflow-hidden rounded-xl border border-[#e4dfd3] bg-black"
                         >
-                          <AuthorizedMediaImage
-                            src={resolveMediaUrl(
-                              item.mediaType === 'VIDEO'
-                                ? item.thumbnailUrl || item.fileUrl
-                                : item.thumbnailUrl || item.fileUrl,
-                            )}
-                            alt={item.caption || 'Album media'}
-                            className="h-full w-full cursor-pointer object-cover object-center"
-                            onClick={() => {
-                              setLightboxItems(selectedAlbum.photos);
-                              setLightboxIndex(idx);
-                              setLightboxOpen(true);
-                            }}
-                          />
+                          {item.mediaType === 'VIDEO' && !item.thumbnailUrl ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setLightboxItems(selectedAlbum.photos);
+                                setLightboxIndex(idx);
+                                setLightboxOpen(true);
+                              }}
+                              aria-label={item.caption || 'Play video'}
+                              className="flex h-full w-full items-center justify-center bg-[#121914] text-white/80 transition hover:bg-[#1a241d]"
+                            >
+                              <Film className="h-7 w-7" />
+                            </button>
+                          ) : (
+                            <AuthorizedMediaImage
+                              src={resolveMediaUrl(
+                                item.mediaType === 'VIDEO'
+                                  ? item.thumbnailUrl || item.fileUrl
+                                  : item.thumbnailUrl || item.fileUrl,
+                              )}
+                              alt={item.caption || 'Album media'}
+                              className="h-full w-full cursor-pointer object-cover object-center"
+                              onClick={() => {
+                                setLightboxItems(selectedAlbum.photos);
+                                setLightboxIndex(idx);
+                                setLightboxOpen(true);
+                              }}
+                            />
+                          )}
                           <div className="absolute left-1.5 top-1.5 flex items-center gap-1">
                             <input
                               type="checkbox"
@@ -1792,49 +1798,18 @@ export default function MediaGalleryPage() {
       <Modal
         open={!!videoModalAlbumId}
         onClose={() => setVideoModalAlbumId(null)}
-        title="Add Video Link (YouTube / Dailymotion)"
+        title="Add Video Link"
       >
         <form onSubmit={handleAddVideo} className="space-y-3">
           <div>
-            <FieldLabel required>Video URL</FieldLabel>
+            <FieldLabel required>Video or Embed URL</FieldLabel>
             <Input
               type="url"
               required
-              placeholder="https://www.youtube.com/watch?v=..."
+              placeholder="https://... (YouTube, Facebook, X/Twitter, Vimeo, Dailymotion, or embed link)"
               value={videoForm.externalUrl}
-              onChange={(e) => setVideoForm((v) => ({ ...v, externalUrl: e.target.value }))}
+              onChange={(e) => setVideoForm({ externalUrl: e.target.value })}
             />
-          </div>
-          <div>
-            <FieldLabel>Caption</FieldLabel>
-            <Input
-              value={videoForm.caption}
-              onChange={(e) => setVideoForm((v) => ({ ...v, caption: e.target.value }))}
-            />
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <FieldLabel>Category</FieldLabel>
-              <Select
-                value={videoForm.category}
-                onChange={(e) =>
-                  setVideoForm((v) => ({ ...v, category: e.target.value as PhotoCategory }))
-                }
-              >
-                {Object.entries(PHOTO_CATEGORY_LABELS).map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <div>
-              <FieldLabel>Event Name</FieldLabel>
-              <Input
-                value={videoForm.eventName}
-                onChange={(e) => setVideoForm((v) => ({ ...v, eventName: e.target.value }))}
-              />
-            </div>
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <Button

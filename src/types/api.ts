@@ -654,7 +654,7 @@ export interface PhotoRecord {
   fileUrl: string;
   thumbnailUrl?: string | null;
   externalUrl?: string | null;
-  provider?: 'youtube' | 'dailymotion' | null;
+  provider?: string | null;
   providerMediaId?: string | null;
   caption?: string | null;
   category: PhotoCategory;
