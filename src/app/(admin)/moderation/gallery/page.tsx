@@ -1262,13 +1262,13 @@ export default function MediaGalleryPage() {
                       description="Use Add Photos or Add Video Link to populate this album."
                     />
                   ) : (
-                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
                       {selectedAlbum.photos.map((item, idx) => (
                         <div
                           key={item.id}
                           className="flex flex-col overflow-hidden rounded-xl border border-[#e4dfd3] bg-white"
                         >
-                          <div className="relative flex aspect-[4/3] w-full items-center justify-center bg-black">
+                          <div className="relative aspect-[5/3] w-full overflow-hidden bg-black">
                             <AuthorizedMediaImage
                               src={resolveMediaUrl(
                                 item.mediaType === 'VIDEO'
@@ -1276,20 +1276,20 @@ export default function MediaGalleryPage() {
                                   : item.thumbnailUrl || item.fileUrl,
                               )}
                               alt={item.caption || 'Album media'}
-                              className="max-h-full max-w-full cursor-pointer object-contain"
+                              className="h-full w-full cursor-pointer object-cover object-center"
                               onClick={() => {
                                 setLightboxItems(selectedAlbum.photos);
                                 setLightboxIndex(idx);
                                 setLightboxOpen(true);
                               }}
                             />
-                            <div className="absolute left-2 top-2 flex items-center gap-1.5">
+                            <div className="absolute left-1.5 top-1.5 flex items-center gap-1">
                               <input
                                 type="checkbox"
                                 aria-label={`Select media ${item.caption || item.id}`}
                                 checked={selectedMediaIds.includes(item.id)}
                                 onChange={() => toggleSelectMedia(item.id)}
-                                className="h-4 w-4 rounded border-white/60"
+                                className="h-3.5 w-3.5 rounded border-white/60"
                               />
                               {item.mediaType === 'VIDEO' && (
                                 <Badge tone="gold">
@@ -1299,9 +1299,9 @@ export default function MediaGalleryPage() {
                             </div>
                           </div>
 
-                          <div className="flex flex-1 flex-col justify-between p-3 text-xs">
+                          <div className="flex flex-1 flex-col justify-between p-2 text-[11px]">
                             <div>
-                              <div className="mb-1.5 flex flex-wrap gap-1.5">
+                              <div className="mb-1 flex flex-wrap gap-1">
                                 <Badge tone={statusTone(item.status)}>{item.status}</Badge>
                                 <Badge
                                   tone={statusTone(item.verificationStatus || 'UNVERIFIED')}
@@ -1310,16 +1310,15 @@ export default function MediaGalleryPage() {
                                 </Badge>
                                 {item.hasMinors && <Badge tone="amber">Minors</Badge>}
                               </div>
-                              <p className="font-medium text-[#16241b]">
+                              <p className="truncate font-medium text-[#16241b]">
                                 {item.caption || 'Untitled media'}
                               </p>
-                              <p className="mt-0.5 text-[11px] text-[#56635a]">
-                                {item.uploader?.fullName || 'Church Admin'} ·{' '}
-                                {PHOTO_CATEGORY_LABELS[item.category] || item.category}
+                              <p className="mt-0.5 truncate text-[10px] text-[#56635a]">
+                                {item.uploader?.fullName || 'Church Admin'}
                               </p>
                             </div>
 
-                            <div className="mt-3 flex flex-wrap gap-1.5">
+                            <div className="mt-2 flex flex-wrap gap-1">
                               {item.status !== 'approved' && (
                                 <Button
                                   size="sm"
@@ -1388,14 +1387,14 @@ export default function MediaGalleryPage() {
               description="All submitted member photos and videos have been moderated."
             />
           ) : (
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
               {queuePhotos.map((p, idx) => (
                 <Card key={p.id} className="overflow-hidden border-[#e4dfd3]">
-                  <div className="relative flex aspect-[4/3] items-center justify-center bg-black">
+                  <div className="relative aspect-[5/3] w-full overflow-hidden bg-black">
                     <AuthorizedMediaImage
                       src={resolveMediaUrl(p.thumbnailUrl || p.fileUrl)}
                       alt={p.caption || 'Pending media'}
-                      className="max-h-full max-w-full cursor-pointer object-contain"
+                      className="h-full w-full cursor-pointer object-cover object-center"
                       onClick={() => {
                         setLightboxItems(queuePhotos);
                         setLightboxIndex(idx);

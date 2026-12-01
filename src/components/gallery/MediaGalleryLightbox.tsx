@@ -67,9 +67,9 @@ export function MediaGalleryLightbox({
       aria-modal="true"
       aria-label="Media Slideshow Preview"
     >
-      <div className="relative flex w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[#2a332d] bg-[#0d120f] text-white shadow-2xl">
+      <div className="relative flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[#2a332d] bg-[#0d120f] text-white shadow-2xl">
         {/* Top bar */}
-        <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+        <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-4 py-3">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-semibold text-[#e6decb]">
               Slide {safeIndex + 1} of {items.length}
@@ -95,8 +95,8 @@ export function MediaGalleryLightbox({
           </button>
         </div>
 
-        {/* Centered Presentation Stage */}
-        <div className="relative flex aspect-[4/3] w-full items-center justify-center bg-black">
+        {/* Centered Presentation Stage (bounded to viewport & modal) */}
+        <div className="relative flex h-[min(65vh,560px)] w-full items-center justify-center overflow-hidden bg-black p-2">
           {isVideo ? (
             <iframe
               src={item.fileUrl}
@@ -110,7 +110,7 @@ export function MediaGalleryLightbox({
             <AuthorizedMediaImage
               src={mediaSrc}
               alt={item.caption || 'Gallery media'}
-              className="max-h-full max-w-full object-contain"
+              className="h-auto max-h-full w-auto max-w-full object-contain"
             />
           )}
 
