@@ -1320,7 +1320,7 @@ export default function MediaGalleryPage() {
                           </div>
 
                           {/* Bottom-right stacked toggle icon buttons with hover tooltips */}
-                          <div className="absolute bottom-1.5 right-1.5 flex items-center gap-1 rounded-lg bg-black/70 p-1 backdrop-blur-xs">
+                          <div className="absolute bottom-1.5 right-1.5 flex items-center gap-1 rounded-lg bg-white/80 p-1 shadow-sm backdrop-blur-xs">
                             {item.status === 'approved' ? (
                               <button
                                 type="button"
@@ -1330,7 +1330,7 @@ export default function MediaGalleryPage() {
                                 }}
                                 title="Reject"
                                 aria-label="Reject"
-                                className="group/btn relative rounded p-1 text-[#f87171] transition hover:bg-white/15"
+                                className="group/btn relative rounded bg-white/80 p-1 text-[#b83227] transition hover:bg-white"
                               >
                                 <XCircle className="h-3.5 w-3.5" />
                                 <span className="pointer-events-none absolute bottom-full right-0 mb-1 hidden whitespace-nowrap rounded bg-[#0d120f] px-1.5 py-0.5 text-[10px] font-medium text-white shadow group-hover/btn:block">
@@ -1346,7 +1346,7 @@ export default function MediaGalleryPage() {
                                 }}
                                 title="Approve"
                                 aria-label="Approve"
-                                className="group/btn relative rounded p-1 text-[#4ade80] transition hover:bg-white/15"
+                                className="group/btn relative rounded bg-white/80 p-1 text-[#0a542d] transition hover:bg-white"
                               >
                                 <CheckCircle2 className="h-3.5 w-3.5" />
                                 <span className="pointer-events-none absolute bottom-full right-0 mb-1 hidden whitespace-nowrap rounded bg-[#0d120f] px-1.5 py-0.5 text-[10px] font-medium text-white shadow group-hover/btn:block">
@@ -1371,10 +1371,10 @@ export default function MediaGalleryPage() {
                                   ? 'Verified (Click to Unverify)'
                                   : 'Unverified (Click to Verify)'
                               }
-                              className={`group/btn relative rounded p-1 transition hover:bg-white/15 ${
+                              className={`group/btn relative rounded bg-white/80 p-1 transition hover:bg-white ${
                                 item.verificationStatus === 'VERIFIED'
-                                  ? 'text-[#34d399]'
-                                  : 'text-[#fbbf24]'
+                                  ? 'text-[#0a542d]'
+                                  : 'text-[#a96910]'
                               }`}
                             >
                               {item.verificationStatus === 'VERIFIED' ? (
@@ -1397,7 +1397,7 @@ export default function MediaGalleryPage() {
                               }}
                               title="Delete"
                               aria-label="Delete"
-                              className="group/btn relative rounded p-1 text-[#f87171] transition hover:bg-white/15"
+                              className="group/btn relative rounded bg-white/80 p-1 text-[#b83227] transition hover:bg-white"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                               <span className="pointer-events-none absolute bottom-full right-0 mb-1 hidden whitespace-nowrap rounded bg-[#0d120f] px-1.5 py-0.5 text-[10px] font-medium text-white shadow group-hover/btn:block">
