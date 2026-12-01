@@ -166,6 +166,7 @@ export type PositionPermissionKey =
   | 'positions.assign'
   | 'jobs.review'
   | 'jobs.manage'
+  | 'media_gallery.moderate'
   | 'branch.super_admin';
 
 export interface MyBranchPermissionsResponse {
@@ -594,15 +595,54 @@ export interface GroupJoinRequestRecord {
   member?: MemberCard;
 }
 
+export type AlbumType = 'OFFICIAL' | 'MEMBER';
+export type AlbumCreatorType = 'ADMIN' | 'MEMBER';
+export type AlbumStatus = 'ACTIVE' | 'UNDER_REVIEW' | 'BLOCKED' | 'REJECTED';
+export type MediaItemType = 'IMAGE' | 'VIDEO';
+export type MediaVerificationStatus = 'VERIFIED' | 'UNVERIFIED';
+export type MediaReportCategory =
+  | 'INAPPROPRIATE_CONTENT'
+  | 'COPYRIGHT'
+  | 'PRIVACY_CONCERN'
+  | 'SPAM'
+  | 'OTHER';
+export type MediaReportStatus = 'OPEN' | 'DISMISSED' | 'RESOLVED';
+
 export interface AlbumRecord {
   id: string;
   galleryId: string;
+  churchId?: string | null;
   title: string;
   description?: string | null;
   eventName?: string | null;
   eventDate?: string | null;
+  albumType?: AlbumType;
+  creatorType?: AlbumCreatorType;
+  status?: AlbumStatus;
+  statusReason?: string | null;
   createdAt: string;
   _count?: { photos?: number };
+}
+
+export interface MediaAlbumSummary {
+  id: string;
+  churchId: string | null;
+  church?: { id: string; name: string } | null;
+  title: string;
+  description?: string | null;
+  eventName?: string | null;
+  eventDate?: string | null;
+  albumType: AlbumType;
+  creatorType: AlbumCreatorType;
+  status: AlbumStatus;
+  statusReason?: string | null;
+  ownerName: string;
+  totalMediaCount: number;
+  pendingCount: number;
+  approvedCount: number;
+  openReportCount?: number;
+  createdAt: string;
+  updatedAt?: string;
 }
 
 export interface PhotoRecord {
@@ -610,7 +650,12 @@ export interface PhotoRecord {
   albumId?: string | null;
   churchId: string;
   uploaderId: string;
+  mediaType?: MediaItemType;
   fileUrl: string;
+  thumbnailUrl?: string | null;
+  externalUrl?: string | null;
+  provider?: 'youtube' | 'dailymotion' | null;
+  providerMediaId?: string | null;
   caption?: string | null;
   category: PhotoCategory;
   eventName?: string | null;
@@ -618,10 +663,45 @@ export interface PhotoRecord {
   consentConfirmed: boolean;
   parentalConsentConfirmed?: boolean;
   status: PhotoStatus;
+  verificationStatus?: MediaVerificationStatus;
+  rejectionReason?: string | null;
+  allowDownload?: boolean;
   createdAt: string;
+  updatedAt?: string;
   uploader?: MemberCard;
   church?: ChurchSummary;
   album?: { id: string; title: string } | null;
+}
+
+export interface MediaModerationLogRecord {
+  id: string;
+  photoId?: string | null;
+  albumId?: string | null;
+  actorId: string;
+  action: string;
+  previousValue?: string | null;
+  newValue?: string | null;
+  reason?: string | null;
+  createdAt: string;
+  actor?: { id: string; firstName: string; surname: string } | null;
+}
+
+export interface MediaReportRecord {
+  id: string;
+  albumId: string;
+  churchId: string;
+  reporterId: string;
+  category: MediaReportCategory;
+  description: string;
+  details?: string | null;
+  status: MediaReportStatus;
+  resolution?: string | null;
+  resolvedById?: string | null;
+  resolvedAt?: string | null;
+  createdAt: string;
+  album?: { id: string; title: string; status: AlbumStatus } | null;
+  church?: { id: string; name: string } | null;
+  reporter?: { id: string; firstName: string; surname: string } | null;
 }
 
 export interface ResourceFileRecord {

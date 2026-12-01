@@ -214,7 +214,7 @@ export default function DashboardPage() {
             {[
               { label: 'Verification Queue', href: '/verification', icon: ShieldCheck },
               { label: 'Posts Moderation', href: '/moderation/posts', icon: FileCheck2 },
-              { label: 'Gallery Safeguarding', href: '/moderation/gallery', icon: Images },
+              { label: 'Media Gallery', href: '/moderation/gallery', icon: Images },
               { label: 'Resources & Marketplace', href: '/marketplace', icon: Store },
             ].map((q) => {
               const Icon = q.icon;

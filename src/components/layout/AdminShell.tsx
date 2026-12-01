@@ -110,10 +110,14 @@ export const NAV_GROUPS: NavGroup[] = [
         visible: (a) => a.isHqAdmin || a.isChurchAdmin || a.isGroupAdmin,
       },
       {
-        label: 'Gallery Review',
+        label: 'Media Gallery',
         href: '/moderation/gallery',
         icon: Images,
-        visible: (a) => a.isHqAdmin || a.isChurchAdmin,
+        visible: (a) =>
+          a.isHqAdmin ||
+          a.isChurchAdmin ||
+          a.can('media_gallery.moderate') ||
+          a.can('branch.super_admin'),
       },
       {
         label: 'Resources Review',
