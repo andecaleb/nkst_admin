@@ -11,6 +11,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { AuthorizedMediaImage } from '@/components/gallery/AuthorizedMediaImage';
 import { Badge, Button, statusTone } from '@/components/ui/primitives';
 import type { PhotoRecord } from '@/types/api';
 
@@ -106,7 +107,7 @@ export function MediaGalleryLightbox({
               referrerPolicy="strict-origin-when-cross-origin"
             />
           ) : (
-            <img
+            <AuthorizedMediaImage
               src={mediaSrc}
               alt={item.caption || 'Gallery media'}
               className="max-h-full max-w-full object-contain"

@@ -21,6 +21,7 @@ import {
   Upload,
   XCircle,
 } from 'lucide-react';
+import { AuthorizedMediaImage } from '@/components/gallery/AuthorizedMediaImage';
 import { MediaGalleryLightbox } from '@/components/gallery/MediaGalleryLightbox';
 import {
   Badge,
@@ -1216,7 +1217,7 @@ export default function MediaGalleryPage() {
                           className="flex flex-col overflow-hidden rounded-xl border border-[#e4dfd3] bg-white"
                         >
                           <div className="relative flex aspect-[4/3] w-full items-center justify-center bg-black">
-                            <img
+                            <AuthorizedMediaImage
                               src={resolveMediaUrl(
                                 item.mediaType === 'VIDEO'
                                   ? item.thumbnailUrl || item.fileUrl
@@ -1339,7 +1340,7 @@ export default function MediaGalleryPage() {
               {queuePhotos.map((p, idx) => (
                 <Card key={p.id} className="overflow-hidden border-[#e4dfd3]">
                   <div className="relative flex aspect-[4/3] items-center justify-center bg-black">
-                    <img
+                    <AuthorizedMediaImage
                       src={resolveMediaUrl(p.thumbnailUrl || p.fileUrl)}
                       alt={p.caption || 'Pending media'}
                       className="max-h-full max-w-full cursor-pointer object-contain"
