@@ -45,7 +45,7 @@ export interface NavItem {
   label: string;
   href: string;
   icon: React.ComponentType<{ className?: string }>;
-  visible: (auth: Pick<AuthContextValue, 'isHqAdmin' | 'isChurchAdmin' | 'isGroupAdmin' | 'can'>) => boolean;
+  visible: (auth: Pick<AuthContextValue, 'isHqAdmin' | 'isChurchAdmin' | 'isGroupAdmin' | 'can'> & { isCatechismLeader?: boolean }) => boolean;
 }
 
 export interface NavGroup {
@@ -89,7 +89,7 @@ export const NAV_GROUPS: NavGroup[] = [
         label: 'Verification Queue',
         href: '/verification',
         icon: ShieldCheck,
-        visible: (a) => a.isHqAdmin || a.can('members.verify'),
+        visible: (a) => a.isHqAdmin || a.can('members.verify') || Boolean(a.isCatechismLeader),
       },
     ],
   },
@@ -232,7 +232,7 @@ export const NAV_GROUPS: NavGroup[] = [
 ];
 
 export function getVisibleNavGroups(
-  auth: Pick<AuthContextValue, 'isHqAdmin' | 'isChurchAdmin' | 'isGroupAdmin' | 'can'>,
+  auth: Pick<AuthContextValue, 'isHqAdmin' | 'isChurchAdmin' | 'isGroupAdmin' | 'can'> & { isCatechismLeader?: boolean },
 ): NavGroup[] {
   return NAV_GROUPS.map((group) => ({
     ...group,
@@ -251,6 +251,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     isHqAdmin,
     isChurchAdmin,
     isGroupAdmin,
+    isCatechismLeader,
     can,
     suspensionNotice,
     logout,
@@ -420,7 +421,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     );
   }
 
-  const visibleGroups = getVisibleNavGroups({ isHqAdmin, isChurchAdmin, isGroupAdmin, can });
+  const visibleGroups = getVisibleNavGroups({ isHqAdmin, isChurchAdmin, isGroupAdmin, isCatechismLeader, can });
 
   const primaryBadge = isHqAdmin
     ? 'HQ ADMIN'

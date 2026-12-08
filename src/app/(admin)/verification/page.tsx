@@ -36,13 +36,17 @@ import type { ChurchRecord, VerificationRequestRecord } from '@/types/api';
 const REQUIRED_ACKNOWLEDGEMENTS = 10;
 
 export default function VerificationQueuePage() {
-  const { isHqAdmin, isPlatformAdmin, can, administeredChurchIds, scopedChurchId } = useAuth();
-  const canVerify = isHqAdmin || can('members.verify');
+  const { isHqAdmin, isPlatformAdmin, isCatechismLeader, can, scopedChurchId } = useAuth();
+  const canVerifyAll = isHqAdmin || can('members.verify');
+  const canVerify = canVerifyAll || isCatechismLeader;
   const toast = useToast();
 
   const [requests, setRequests] = useState<VerificationRequestRecord[]>([]);
   const [churches, setChurches] = useState<ChurchRecord[]>([]);
   const [selectedChurchId, setSelectedChurchId] = useState('');
+  const [selectedPathway, setSelectedPathway] = useState(
+    !canVerifyAll && isCatechismLeader ? 'catechism' : '',
+  );
   const [loading, setLoading] = useState(true);
 
   // Approve modal
@@ -74,6 +78,7 @@ export default function VerificationQueuePage() {
       const [queueRes, churchesRes] = await Promise.all([
         api.get<VerificationRequestRecord[]>('/verification/queue', {
           churchId: isPlatformAdmin ? selectedChurchId || undefined : scopedChurchId,
+          pathway: selectedPathway || undefined,
         }),
         isPlatformAdmin
           ? api.get<ChurchRecord[]>('/churches', { page: 1, limit: 100 })
@@ -81,9 +86,9 @@ export default function VerificationQueuePage() {
       ]);
       const rawRequests = Array.isArray(queueRes.data) ? queueRes.data : [];
       setRequests(
-        isPlatformAdmin
+        isPlatformAdmin || !scopedChurchId
           ? rawRequests
-          : rawRequests.filter((r) => administeredChurchIds.includes(r.churchId)),
+          : rawRequests.filter((r) => r.churchId === scopedChurchId),
       );
       if (Array.isArray(churchesRes.data)) {
         setChurches(churchesRes.data);
@@ -96,7 +101,7 @@ export default function VerificationQueuePage() {
     } finally {
       setLoading(false);
     }
-  }, [canVerify, selectedChurchId, isPlatformAdmin, administeredChurchIds, scopedChurchId, toast]);
+  }, [canVerify, selectedChurchId, selectedPathway, isPlatformAdmin, scopedChurchId, toast]);
 
   useEffect(() => {
     loadData();
@@ -212,38 +217,59 @@ export default function VerificationQueuePage() {
               <RefreshCw className="h-3.5 w-3.5" />
               Refresh
             </Button>
-            <Button variant="secondary" size="sm" onClick={() => setUnverifyOpen(true)}>
-              <ShieldOff className="h-3.5 w-3.5 text-[#b83227]" />
-              Unverify Member
-            </Button>
-            <Button variant="primary" size="sm" onClick={() => setDirectOpen(true)}>
-              <UserCheck className="h-3.5 w-3.5" />
-              Direct Validate ({isPlatformAdmin ? 'Pathway D' : 'Pathway C'})
-            </Button>
+            {canVerifyAll && (
+              <>
+                <Button variant="secondary" size="sm" onClick={() => setUnverifyOpen(true)}>
+                  <ShieldOff className="h-3.5 w-3.5 text-[#b83227]" />
+                  Unverify Member
+                </Button>
+                <Button variant="primary" size="sm" onClick={() => setDirectOpen(true)}>
+                  <UserCheck className="h-3.5 w-3.5" />
+                  Direct Validate ({isPlatformAdmin ? 'Pathway D' : 'Pathway C'})
+                </Button>
+              </>
+            )}
           </>
         }
       />
 
-      {isPlatformAdmin && churches.length > 0 && (
-        <Card className="p-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-xs text-[#56635a]">Filter queue by congregation:</p>
-            <div className="w-full sm:w-80">
+      <Card className="p-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-xs text-[#56635a]">
+            Filter verification queue (e.g. Catechism Completion claims):
+          </p>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="w-full sm:w-64">
               <Select
-                value={selectedChurchId}
-                onChange={(e) => setSelectedChurchId(e.target.value)}
+                aria-label="Filter queue by pathway"
+                value={selectedPathway}
+                onChange={(e) => setSelectedPathway(e.target.value)}
+                disabled={!canVerifyAll && isCatechismLeader}
               >
-                <option value="">All Congregations</option>
-                {churches.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} ({c.lga}, {c.state})
-                  </option>
-                ))}
+                {canVerifyAll && <option value="">All Pathways</option>}
+                <option value="catechism">Catechism Completion</option>
+                {canVerifyAll && <option value="church">Church Validation</option>}
+                {canVerifyAll && <option value="acknowledgement">Acknowledgement</option>}
               </Select>
             </div>
+            {isPlatformAdmin && churches.length > 0 && (
+              <div className="w-full sm:w-72">
+                <Select
+                  value={selectedChurchId}
+                  onChange={(e) => setSelectedChurchId(e.target.value)}
+                >
+                  <option value="">All Congregations</option>
+                  {churches.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} ({c.lga}, {c.state})
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            )}
           </div>
-        </Card>
-      )}
+        </div>
+      </Card>
 
       {loading ? (
         <LoadingRows count={4} />

@@ -34,11 +34,12 @@ import {
   PageHeader,
   ReasonModal,
   Select,
+  SortableDateHeader,
   Textarea,
   statusTone,
 } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/toast';
-import { formatDate, formatDateTime, formatEnumLabel } from '@/lib/format';
+import { formatDate, formatDateTime, formatEnumLabel, sortByDateField } from '@/lib/format';
 import type {
   Audience,
   ChurchRecord,
@@ -103,6 +104,7 @@ export default function AllPostsPage() {
   const [audienceFilter, setAudienceFilter] = useState<Audience | ''>('');
   const [groupFilter, setGroupFilter] = useState('');
   const [churchFilter, setChurchFilter] = useState('');
+  const [dateSortOrder, setDateSortOrder] = useState<'asc' | 'desc'>('desc');
   const [loading, setLoading] = useState(true);
 
   // Create / Publish Post Modal
@@ -584,12 +586,20 @@ export default function AllPostsPage() {
                   {isHqAdmin && <th className="px-4 py-3.5">Church</th>}
                   <th className="px-4 py-3.5">Post Content</th>
                   <th className="px-4 py-3.5">Review</th>
-                  <th className="px-4 py-3.5">Created</th>
+                  <th className="px-4 py-3.5">
+                    <SortableDateHeader
+                      label="Created"
+                      direction={dateSortOrder}
+                      onToggle={() =>
+                        setDateSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))
+                      }
+                    />
+                  </th>
                   <th className="px-4 py-3.5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#ece7dc]">
-                {posts.map((post, idx) => {
+                {sortByDateField(posts, (p) => p.createdAt, dateSortOrder).map((post, idx) => {
                   const serialNo = ((meta.page ?? page) - 1) * (meta.limit ?? 20) + idx + 1;
                   const authorName = post.author?.fullName || post.authorId.slice(0, 8);
                   const isModPending = needsModeration(post.status);

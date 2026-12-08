@@ -35,6 +35,7 @@ import {
   PageHeader,
   ReasonModal,
   Select,
+  SortableDateHeader,
   Textarea,
   statusTone,
 } from '@/components/ui/primitives';
@@ -977,7 +978,22 @@ export default function MediaGalleryPage() {
                         <th className="px-4 py-3">Owner</th>
                         <th className="px-4 py-3">Media</th>
                         <th className="px-4 py-3">Status</th>
-                        <th className="px-4 py-3">Created</th>
+                        <th className="px-4 py-3">
+                          <SortableDateHeader
+                            label="Created"
+                            active={sortBy === 'createdAt'}
+                            direction={sortOrder}
+                            onToggle={() => {
+                              if (sortBy === 'createdAt') {
+                                setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'));
+                              } else {
+                                setSortBy('createdAt');
+                                setSortOrder('desc');
+                              }
+                              setPage(1);
+                            }}
+                          />
+                        </th>
                         <th className="px-4 py-3 text-right">Actions</th>
                       </tr>
                     </thead>

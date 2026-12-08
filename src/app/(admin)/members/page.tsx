@@ -149,6 +149,7 @@ export default function MembersRbacPage() {
   const [churchFilter, setChurchFilter] = useState('');
   const [positionFilter, setPositionFilter] = useState('');
   const [stateFilter, setStateFilter] = useState<VerificationState | ''>('');
+  const [pathwayFilter, setPathwayFilter] = useState('');
   const [employmentFilter, setEmploymentFilter] = useState<EmploymentStatus | ''>('');
   const [industryFilter, setIndustryFilter] = useState('');
   const [skillFilter, setSkillFilter] = useState('');
@@ -223,6 +224,7 @@ export default function MembersRbacPage() {
           search: search.trim() || undefined,
           churchId: effectiveChurchId,
           verificationState: stateFilter || undefined,
+          verificationPathway: pathwayFilter || undefined,
           employmentStatus: employmentFilter || undefined,
           industryId: industryFilter || undefined,
           skillId: skillFilter || undefined,
@@ -740,6 +742,19 @@ export default function MembersRbacPage() {
                 <option value="registered">Registered</option>
                 <option value="rejected">Rejected</option>
                 <option value="suspended">Suspended</option>
+              </Select>
+              <Select
+                aria-label="Filter by verification pathway"
+                value={pathwayFilter}
+                onChange={(e) => {
+                  setPathwayFilter(e.target.value);
+                  setPage(1);
+                }}
+              >
+                <option value="">All Verification Claims</option>
+                <option value="catechism">Catechism Completion Claims</option>
+                <option value="church">Church Validation Claims</option>
+                <option value="acknowledgement">Acknowledgement Claims</option>
               </Select>
               <Select
                 aria-label="Filter by employment status"

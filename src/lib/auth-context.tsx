@@ -26,9 +26,14 @@ export interface AuthContextValue {
   isPlatformAdmin: boolean;
   isChurchAdmin: boolean;
   isGroupAdmin: boolean;
+  isCatechismLeader: boolean;
   can: (permissionKey: PositionPermissionKey) => boolean;
   suspensionNotice: LoginResponse['suspensionNotice'];
   login: (identifier: string, password: string) => Promise<void>;
+  socialLogin: (
+    provider: 'google' | 'facebook',
+    tokens: { idToken?: string; accessToken?: string },
+  ) => Promise<void>;
   logout: () => Promise<void>;
   logoutAll: () => Promise<void>;
   refreshSession: () => Promise<void>;
@@ -54,10 +59,12 @@ export function computeHasAdminAccess(params: {
   isHqAdmin: boolean;
   roles: AdminRole[];
   permissions: PositionPermissionKey[];
+  isCatechismLeader?: boolean;
 }): boolean {
   return (
     params.isHqAdmin ||
     params.permissions.length > 0 ||
+    Boolean(params.isCatechismLeader) ||
     params.roles.includes('CHURCH_ADMIN') ||
     params.roles.includes('GROUP_ADMIN') ||
     params.roles.includes('PLATFORM_ADMIN')
@@ -70,6 +77,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [roleAssignments, setRoleAssignments] = useState<MemberRoleAssignment[]>([]);
   const [branchId, setBranchId] = useState<string | null>(null);
   const [permissions, setPermissions] = useState<PositionPermissionKey[]>([]);
+  const [isCatechismLeader, setIsCatechismLeader] = useState(false);
   const [suspensionNotice, setSuspensionNotice] = useState<LoginResponse['suspensionNotice']>(null);
   const [loading, setLoading] = useState(true);
 
@@ -83,10 +91,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const bId = res.data?.branchId ?? null;
       setBranchId(bId);
       setPermissions(perms);
+      setIsCatechismLeader(Boolean(res.data?.isCatechismLeader));
       return { branchId: bId, permissions: perms };
     } catch {
       setBranchId(null);
       setPermissions([]);
+      setIsCatechismLeader(false);
       return { branchId: null, permissions: [] };
     }
   }, []);
@@ -201,6 +211,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [hydrateUserSession],
   );
 
+  const socialLogin = useCallback(
+    async (
+      provider: 'google' | 'facebook',
+      tokens: { idToken?: string; accessToken?: string },
+    ) => {
+      const res = await api.post<LoginResponse>(
+        '/auth/social-login',
+        {
+          provider,
+          ...tokens,
+          deviceInfo: 'NKST Admin Web Console',
+        },
+        true,
+      );
+      tokenStorage.setTokens(res.data.accessToken, res.data.refreshToken);
+      setSuspensionNotice(res.data.suspensionNotice ?? null);
+      await hydrateUserSession();
+    },
+    [hydrateUserSession],
+  );
+
   const clearLocalAuth = useCallback(() => {
     tokenStorage.clear();
     setMember(null);
@@ -260,8 +291,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const hasAdminAccess = useMemo(
-    () => computeHasAdminAccess({ isHqAdmin, roles, permissions }),
-    [isHqAdmin, roles, permissions],
+    () => computeHasAdminAccess({ isHqAdmin, roles, permissions, isCatechismLeader }),
+    [isHqAdmin, roles, permissions, isCatechismLeader],
   );
 
   const value = useMemo<AuthContextValue>(
@@ -280,9 +311,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isPlatformAdmin: isHqAdmin,
       isChurchAdmin: roles.includes('CHURCH_ADMIN'),
       isGroupAdmin: roles.includes('GROUP_ADMIN'),
+      isCatechismLeader,
       can,
       suspensionNotice,
       login,
+      socialLogin,
       logout,
       logoutAll,
       refreshSession,
@@ -299,9 +332,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       loading,
       hasAdminAccess,
       isHqAdmin,
+      isCatechismLeader,
       can,
       suspensionNotice,
       login,
+      socialLogin,
       logout,
       logoutAll,
       refreshSession,

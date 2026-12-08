@@ -23,11 +23,12 @@ import {
   EmptyState,
   LoadingRows,
   PageHeader,
+  SortableDateHeader,
   StatCard,
   statusTone,
 } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/toast';
-import { formatDateTime, formatEnumLabel } from '@/lib/format';
+import { formatDateTime, formatEnumLabel, sortByDateField } from '@/lib/format';
 import { NigeriaMembershipMap } from '@/components/dashboard/NigeriaMembershipMap';
 import type { AdminCounts, ChurchRecord, ModerationActionEntry } from '@/types/api';
 
@@ -38,6 +39,7 @@ export default function DashboardPage() {
 
   const [counts, setCounts] = useState<AdminCounts | null>(null);
   const [recentModeration, setRecentModeration] = useState<ModerationActionEntry[]>([]);
+  const [modSortOrder, setModSortOrder] = useState<'asc' | 'desc'>('desc');
   const [churchesMap, setChurchesMap] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
 
@@ -347,11 +349,21 @@ export default function DashboardPage() {
                       <th className="pb-2.5 pr-4">Action</th>
                       <th className="pb-2.5 pr-4">Moderator</th>
                       <th className="pb-2.5 pr-4">Reason / Note</th>
-                      <th className="pb-2.5 text-right">Timestamp</th>
+                      <th className="pb-2.5 text-right">
+                        <SortableDateHeader
+                          label="Timestamp"
+                          direction={modSortOrder}
+                          align="right"
+                          onToggle={() =>
+                            setModSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))
+                          }
+                        />
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#ece7dc]">
-                    {recentModeration.map((entry, idx) => (
+                    {sortByDateField(recentModeration, (e) => e.createdAt, modSortOrder).map(
+                      (entry, idx) => (
                       <tr key={entry.id} className="hover:bg-[#faf7f0]">
                         <td className="py-3 pr-4 font-mono text-[#56635a]">{idx + 1}</td>
                         <td className="py-3 pr-4">

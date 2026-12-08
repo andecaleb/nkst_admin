@@ -34,6 +34,7 @@ import {
   PageHeader,
   ReasonModal,
   Select,
+  SortableDateHeader,
   Textarea,
   statusTone,
 } from '@/components/ui/primitives';
@@ -796,7 +797,22 @@ export default function JobsVacanciesPage() {
                   <th className="px-3 py-3">Job Title</th>
                   <th className="px-3 py-3">Organization</th>
                   <th className="px-3 py-3">Industry</th>
-                  <th className="px-3 py-3">Application Deadline</th>
+                  <th className="px-3 py-3">
+                    <SortableDateHeader
+                      label="Application Deadline"
+                      active={sortBy === 'deadline'}
+                      direction={sortOrder}
+                      onToggle={() => {
+                        if (sortBy === 'deadline') {
+                          setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'));
+                        } else {
+                          setSortBy('deadline');
+                          setSortOrder('asc');
+                        }
+                        setPage(1);
+                      }}
+                    />
+                  </th>
                   <th className="px-3 py-3">Status</th>
                   <th className="px-3 py-3">Posted By</th>
                   <th className="px-3 py-3 text-right">Actions</th>

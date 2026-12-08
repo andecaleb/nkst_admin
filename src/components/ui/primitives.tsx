@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Loader2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, Loader2, X } from 'lucide-react';
 
 // ============================================================================
 // Badges (Sanctuary Forest Green, Sunrise Gold, Sky Slate, Warm Crimson)
@@ -435,5 +435,45 @@ export function ReasonModal({
         </div>
       </form>
     </Modal>
+  );
+}
+
+// ============================================================================
+// Sortable Date Column Header
+// ============================================================================
+
+export function SortableDateHeader({
+  label,
+  active = true,
+  direction,
+  onToggle,
+  align = 'left',
+}: {
+  label: string;
+  active?: boolean;
+  direction: 'asc' | 'desc';
+  onToggle: () => void;
+  align?: 'left' | 'right';
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-label={`Sort by ${label}`}
+      className={`inline-flex items-center gap-1 font-semibold uppercase tracking-wider text-[#3b473f] hover:text-[#0a542d] transition-colors cursor-pointer ${
+        align === 'right' ? 'justify-end ml-auto' : ''
+      }`}
+    >
+      <span>{label}</span>
+      {active ? (
+        direction === 'asc' ? (
+          <ArrowUp className="h-3 w-3 text-[#0a542d]" />
+        ) : (
+          <ArrowDown className="h-3 w-3 text-[#0a542d]" />
+        )
+      ) : (
+        <ArrowUpDown className="h-3 w-3 opacity-60" />
+      )}
+    </button>
   );
 }

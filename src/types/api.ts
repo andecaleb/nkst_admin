@@ -172,6 +172,7 @@ export type PositionPermissionKey =
 export interface MyBranchPermissionsResponse {
   branchId: string | null;
   permissions: PositionPermissionKey[];
+  isCatechismLeader?: boolean;
 }
 
 export interface PermissionCatalogItem {

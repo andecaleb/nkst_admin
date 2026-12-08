@@ -12,10 +12,11 @@ import {
   LoadingRows,
   PageHeader,
   Select,
+  SortableDateHeader,
   statusTone,
 } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/toast';
-import { formatDateTime, formatEnumLabel } from '@/lib/format';
+import { formatDateTime, formatEnumLabel, sortByDateField } from '@/lib/format';
 import type { AuditLogEntry, ModerationActionEntry } from '@/types/api';
 
 export default function AuditLogsPage() {
@@ -28,6 +29,7 @@ export default function AuditLogsPage() {
   const [limit, setLimit] = useState(50);
   const [systemLogs, setSystemLogs] = useState<AuditLogEntry[]>([]);
   const [moderationLogs, setModerationLogs] = useState<ModerationActionEntry[]>([]);
+  const [dateSortOrder, setDateSortOrder] = useState<'asc' | 'desc'>('desc');
   const [loading, setLoading] = useState(true);
 
   const loadLogs = useCallback(async () => {
@@ -118,11 +120,21 @@ export default function AuditLogsPage() {
                     <th className="px-4 py-3">Actor</th>
                     <th className="px-4 py-3">Entity</th>
                     <th className="px-4 py-3">Details</th>
-                    <th className="px-4 py-3 text-right">Timestamp</th>
+                    <th className="px-4 py-3 text-right">
+                      <SortableDateHeader
+                        label="Timestamp"
+                        direction={dateSortOrder}
+                        align="right"
+                        onToggle={() =>
+                          setDateSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))
+                        }
+                      />
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#ece7dc]">
-                  {systemLogs.map((log, idx) => (
+                  {sortByDateField(systemLogs, (l) => l.createdAt, dateSortOrder).map(
+                    (log, idx) => (
                     <tr key={log.id} className="hover:bg-[#faf7f0]">
                       <td className="px-4 py-3 font-mono text-[#56635a]">{idx + 1}</td>
                       <td className="px-4 py-3">
@@ -171,11 +183,21 @@ export default function AuditLogsPage() {
                   <th className="px-4 py-3">Decision</th>
                   <th className="px-4 py-3">Moderator</th>
                   <th className="px-4 py-3">Reason / Note</th>
-                  <th className="px-4 py-3 text-right">Timestamp</th>
+                  <th className="px-4 py-3 text-right">
+                    <SortableDateHeader
+                      label="Timestamp"
+                      direction={dateSortOrder}
+                      align="right"
+                      onToggle={() =>
+                        setDateSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))
+                      }
+                    />
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#ece7dc]">
-                {moderationLogs.map((entry, idx) => (
+                {sortByDateField(moderationLogs, (e) => e.createdAt, dateSortOrder).map(
+                  (entry, idx) => (
                   <tr key={entry.id} className="hover:bg-[#faf7f0]">
                     <td className="px-4 py-3 font-mono text-[#56635a]">{idx + 1}</td>
                     <td className="px-4 py-3">

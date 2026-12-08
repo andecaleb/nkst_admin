@@ -34,12 +34,13 @@ import {
   PageHeader,
   ReasonModal,
   Select,
+  SortableDateHeader,
   StatCard,
   Textarea,
   statusTone,
 } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/toast';
-import { formatDateTime, formatEnumLabel, isValidUuid } from '@/lib/format';
+import { formatDateTime, formatEnumLabel, isValidUuid, sortByDateField } from '@/lib/format';
 import type {
   ChurchRecord,
   DirectMessageRecord,
@@ -84,6 +85,7 @@ export default function MessagesPage() {
   const [churchFilter, setChurchFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<DirectMessageStatus | ''>('');
   const [flaggedOnly, setFlaggedOnly] = useState(false);
+  const [dateSortOrder, setDateSortOrder] = useState<'asc' | 'desc'>('desc');
 
   // Modals
   const [composeOpen, setComposeOpen] = useState(false);
@@ -570,12 +572,20 @@ export default function MessagesPage() {
                     <th className="px-4 py-3.5">Keyword / Phrase</th>
                     <th className="px-4 py-3.5">Severity</th>
                     <th className="px-4 py-3.5">Status</th>
-                    <th className="px-4 py-3.5">Created</th>
+                    <th className="px-4 py-3.5">
+                      <SortableDateHeader
+                        label="Created"
+                        direction={dateSortOrder}
+                        onToggle={() =>
+                          setDateSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))
+                        }
+                      />
+                    </th>
                     {isPlatformAdmin && <th className="px-4 py-3.5 text-right">Actions</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#ece7dc]">
-                  {keywords.map((kw, idx) => (
+                  {sortByDateField(keywords, (k) => k.createdAt, dateSortOrder).map((kw, idx) => (
                     <tr key={kw.id} className="hover:bg-[#faf7f0]">
                       <td className="px-4 py-3.5 font-mono text-[#56635a]">{idx + 1}</td>
                       <td className="px-4 py-3.5 font-semibold text-[#16241b]">{kw.keyword}</td>
@@ -662,12 +672,20 @@ export default function MessagesPage() {
                   )}
                   <th className="px-4 py-3.5">Subject &amp; Message</th>
                   <th className="px-4 py-3.5">Status &amp; Flags</th>
-                  <th className="px-4 py-3.5">Date</th>
+                  <th className="px-4 py-3.5">
+                    <SortableDateHeader
+                      label="Date"
+                      direction={dateSortOrder}
+                      onToggle={() =>
+                        setDateSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))
+                      }
+                    />
+                  </th>
                   <th className="px-4 py-3.5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#ece7dc]">
-                {messages.map((msg, idx) => {
+                {sortByDateField(messages, (m) => m.createdAt, dateSortOrder).map((msg, idx) => {
                   const serialNo = ((meta.page ?? page) - 1) * (meta.limit ?? 20) + idx + 1;
                   const canActOnMsg =
                     canModerateMessages &&

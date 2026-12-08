@@ -79,3 +79,17 @@ export function formatShortenedPosterName(fullName?: string | null): string {
   const keepChars = Math.max(3, 10 - 5);
   return `${first.slice(0, keepChars)}... ${lastInitial}.`;
 }
+
+export function sortByDateField<T>(
+  items: T[],
+  getDate: (item: T) => string | null | undefined,
+  order: 'asc' | 'desc',
+): T[] {
+  return [...items].sort((a, b) => {
+    const da = getDate(a);
+    const db = getDate(b);
+    const ta = da ? new Date(da).getTime() : 0;
+    const tb = db ? new Date(db).getTime() : 0;
+    return order === 'asc' ? ta - tb : tb - ta;
+  });
+}
