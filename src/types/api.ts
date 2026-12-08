@@ -142,8 +142,8 @@ export interface DirectMessageRecord {
   deliveredAt?: string | null;
   readAt?: string | null;
   createdAt: string;
-  sender?: MemberCard;
-  recipient?: MemberCard;
+  sender?: MemberCard & { firstName?: string; middleName?: string | null; surname?: string };
+  recipient?: MemberCard & { firstName?: string; middleName?: string | null; surname?: string };
   church?: ChurchSummary;
 }
 

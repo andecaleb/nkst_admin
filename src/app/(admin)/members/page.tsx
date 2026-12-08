@@ -133,6 +133,10 @@ export default function MembersRbacPage() {
   // Unverify modal
   const [unverifyOpen, setUnverifyOpen] = useState(false);
 
+  // Reset to default password modal
+  const [resetPwOpen, setResetPwOpen] = useState(false);
+  const [resetPwLoading, setResetPwLoading] = useState(false);
+
   // Directory state
   const [directoryRows, setDirectoryRows] = useState<MemberDirectoryRow[]>([]);
   const [usingFallbackDirectory, setUsingFallbackDirectory] = useState(false);
@@ -619,6 +623,31 @@ export default function MembersRbacPage() {
     }
   };
 
+  const handleResetDefaultPassword = async () => {
+    if (!inspected?.profile) return;
+    setResetPwLoading(true);
+    try {
+      const res = await api.post<{
+        temporaryPassword: string;
+        phone?: string;
+        email?: string;
+      }>(`/members/${inspected.profile.id}/reset-default-password`);
+      const tempPw = res.data?.temporaryPassword || 'NKST_123456_USR';
+      const contact = res.data?.phone || inspected.profile.phone || inspected.profile.email || '';
+      toast.success(
+        `Password reset to ${tempPw}`,
+        contact
+          ? `Relay temporary password ${tempPw} to ${inspected.profile.fullName} (${contact}). They will be required to change it on login.`
+          : `Relay temporary password ${tempPw} to ${inspected.profile.fullName}.`,
+      );
+      setResetPwOpen(false);
+    } catch (err) {
+      toast.error('Password reset failed', err instanceof ApiError ? err.message : undefined);
+    } finally {
+      setResetPwLoading(false);
+    }
+  };
+
   if (!canViewMembers) {
     return (
       <EmptyState
@@ -1025,10 +1054,16 @@ export default function MembersRbacPage() {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {canEditMembers && (
-                  <Button variant="secondary" size="sm" onClick={openEditMember}>
-                    <Pencil className="h-3.5 w-3.5 text-[#0a542d]" />
-                    Edit Member
-                  </Button>
+                  <>
+                    <Button variant="secondary" size="sm" onClick={openEditMember}>
+                      <Pencil className="h-3.5 w-3.5 text-[#0a542d]" />
+                      Edit Member
+                    </Button>
+                    <Button variant="secondary" size="sm" onClick={() => setResetPwOpen(true)}>
+                      <KeyRound className="h-3.5 w-3.5 text-[#a96910]" />
+                      Reset Password
+                    </Button>
+                  </>
                 )}
                 {canVerifyMembers && inspected.profile.verificationState === 'verified' && (
                   <Button variant="secondary" size="sm" onClick={() => setUnverifyOpen(true)}>
@@ -1308,6 +1343,36 @@ export default function MembersRbacPage() {
         reasonPlaceholder="e.g. Repeated violation of community posting guidelines"
         onConfirm={handleSuspend}
       />
+
+      {/* Reset Default Password Modal */}
+      <Modal
+        open={resetPwOpen}
+        onClose={() => setResetPwOpen(false)}
+        title="Reset Member Password to Default"
+        description={`Resetting ${inspected?.profile.fullName || 'this member'}'s password will revoke active sessions and set their password to NKST_123456_USR.`}
+      >
+        <div className="space-y-4 text-xs text-[#56635a]">
+          <div className="rounded-xl border border-[#c9952b]/40 bg-[#fffbeb] p-3 text-[#78530b]">
+            Temporary password: <strong className="font-mono text-sm">NKST_123456_USR</strong>
+            <br />
+            Share this password with the member (e.g. by phone{inspected?.profile.phone ? `: ${inspected.profile.phone}` : ''}). When they log in with it, the app will require them to set a new password.
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" size="sm" onClick={() => setResetPwOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              loading={resetPwLoading}
+              onClick={handleResetDefaultPassword}
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              Confirm Reset to Default
+            </Button>
+          </div>
+        </div>
+      </Modal>
 
       {/* Assign Role Modal (Platform Admin) */}
       <Modal

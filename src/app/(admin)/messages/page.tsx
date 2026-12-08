@@ -64,6 +64,39 @@ function severityTone(severity: KeywordSeverity): 'danger' | 'amber' | 'neutral'
   return 'neutral';
 }
 
+type MessageParty = {
+  fullName?: string;
+  firstName?: string;
+  middleName?: string | null;
+  surname?: string;
+  church?: { id?: string; name?: string } | null;
+};
+
+function formatPartyName(party?: MessageParty | null, fallbackId?: string): string {
+  if (party?.fullName?.trim()) return party.fullName.trim();
+  const assembled = [party?.firstName, party?.middleName, party?.surname]
+    .filter(Boolean)
+    .join(' ')
+    .trim();
+  if (assembled) return assembled;
+  return fallbackId ? fallbackId.slice(0, 8) : 'Unknown';
+}
+
+function formatPartyWithChurch(
+  party?: MessageParty | null,
+  fallbackChurchName?: string | null,
+  fallbackId?: string,
+): string {
+  const name = formatPartyName(party, fallbackId);
+  const churchName = party?.church?.name || fallbackChurchName;
+  return churchName ? `${name} (${churchName})` : name;
+}
+
+function formatMessageStatus(status: DirectMessageStatus | string): string {
+  if (status === 'pending_approval') return 'Pending';
+  return formatEnumLabel(status);
+}
+
 export default function MessagesPage() {
   const { isPlatformAdmin, isChurchAdmin, administeredChurchIds, scopedChurchId } = useAuth();
   const canModerateMessages = isPlatformAdmin || isChurchAdmin;
@@ -523,7 +556,7 @@ export default function MessagesPage() {
                 }}
               >
                 <option value="">All Statuses</option>
-                <option value="pending_approval">Pending Approval</option>
+                <option value="pending_approval">Pending</option>
                 <option value="approved">Approved</option>
                 <option value="rejected">Rejected</option>
               </Select>
@@ -704,10 +737,10 @@ export default function MessagesPage() {
                       <td className="px-4 py-3.5 font-mono text-[#56635a]">{serialNo}</td>
                       <td className="px-4 py-3.5">
                         <p className="font-semibold text-[#16241b]">
-                          {msg.sender?.fullName || msg.senderId.slice(0, 8)}
+                          {formatPartyName(msg.sender, msg.senderId)}
                         </p>
                         <p className="text-[11px] text-[#56635a]">
-                          → {msg.recipient?.fullName || msg.recipientId.slice(0, 8)}
+                          → {formatPartyName(msg.recipient, msg.recipientId)}
                         </p>
                       </td>
                       {(tab === 'queue' || tab === 'all') && (
@@ -724,7 +757,7 @@ export default function MessagesPage() {
                       <td className="px-4 py-3.5 space-y-1.5">
                         <div className="flex flex-wrap items-center gap-1">
                           <Badge tone={statusTone(msg.status)}>
-                            {formatEnumLabel(msg.status)}
+                            {formatMessageStatus(msg.status)}
                           </Badge>
                           {msg.isFlagged && (
                             <Badge tone="danger">
@@ -897,7 +930,11 @@ export default function MessagesPage() {
         open={Boolean(viewMessage)}
         onClose={() => setViewMessage(null)}
         title={viewMessage?.subject || 'Member Message'}
-        description={`From ${viewMessage?.sender?.fullName || viewMessage?.senderId} → ${viewMessage?.recipient?.fullName || viewMessage?.recipientId}`}
+        description={
+          viewMessage
+            ? `From ${formatPartyWithChurch(viewMessage.sender, viewMessage.church?.name, viewMessage.senderId)} → ${formatPartyWithChurch(viewMessage.recipient, viewMessage.church?.name, viewMessage.recipientId)}`
+            : ''
+        }
         maxWidth="max-w-xl"
       >
         {viewMessage && (
@@ -923,7 +960,7 @@ export default function MessagesPage() {
 
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <Badge tone={statusTone(viewMessage.status)}>
-                {formatEnumLabel(viewMessage.status)}
+                {formatMessageStatus(viewMessage.status)}
               </Badge>
               {viewMessage.church?.name && (
                 <Badge tone="neutral">{viewMessage.church.name}</Badge>
