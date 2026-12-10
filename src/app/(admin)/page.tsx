@@ -41,6 +41,9 @@ export default function DashboardPage() {
   const [recentModeration, setRecentModeration] = useState<ModerationActionEntry[]>([]);
   const [modSortOrder, setModSortOrder] = useState<'asc' | 'desc'>('desc');
   const [churchesMap, setChurchesMap] = useState<Record<string, string>>({});
+  const [churchesByState, setChurchesByState] = useState<Array<{ state: string; count: number }>>(
+    [],
+  );
   const [loading, setLoading] = useState(true);
 
   const loadDashboard = useCallback(async () => {
@@ -62,14 +65,21 @@ export default function DashboardPage() {
         setCounts(countsData);
         setRecentModeration(Array.isArray(modRes.data) ? modRes.data : []);
         const map: Record<string, string> = {};
+        const stateCounts = new Map<string, number>();
         if (Array.isArray(churchesRes.data)) {
           churchesRes.data
             .filter((c) => isPlatformAdmin || administeredChurchIds.includes(c.id))
             .forEach((c) => {
               map[c.id] = c.name;
+              if (c.state) {
+                stateCounts.set(c.state, (stateCounts.get(c.state) ?? 0) + 1);
+              }
             });
         }
         setChurchesMap(map);
+        setChurchesByState(
+          Array.from(stateCounts.entries()).map(([state, count]) => ({ state, count })),
+        );
       }
     } catch (err) {
       toast.error(
@@ -281,7 +291,10 @@ export default function DashboardPage() {
                 Geographic distribution across Nigeria
               </p>
               <div className="mt-3">
-                <NigeriaMembershipMap data={counts?.membersByState ?? []} />
+                <NigeriaMembershipMap
+                  data={counts?.membersByState ?? []}
+                  churchesByState={churchesByState}
+                />
               </div>
             </Card>
 

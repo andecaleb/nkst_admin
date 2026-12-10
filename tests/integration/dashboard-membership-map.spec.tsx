@@ -77,8 +77,9 @@ describe('NigeriaMembershipMap Helpers & Dashboard 3-Card Analytics', () => {
       if (path === '/churches') {
         return {
           data: [
-            { id: 'ch-1', name: 'NKST Church Ikorodu' },
-            { id: 'ch-2', name: 'NKST Church Port Harcourt' },
+            { id: 'ch-1', name: 'NKST Church Ikorodu', state: 'Lagos' },
+            { id: 'ch-2', name: 'NKST Church Port Harcourt', state: 'Rivers' },
+            { id: 'ch-3', name: 'NKST Church Lekki', state: 'Lagos' },
           ],
         };
       }
@@ -105,14 +106,23 @@ describe('NigeriaMembershipMap Helpers & Dashboard 3-Card Analytics', () => {
     expect(screen.getByText('Members per state')).toBeInTheDocument();
 
     // Non-zero states render interactive bubbles; zero-count Kano is omitted
-    const lagosBubble = screen.getByRole('button', { name: 'Lagos: 8 members' });
+    const lagosBubble = screen.getByRole('button', {
+      name: 'Lagos: 2 churches, 8 members',
+    });
     expect(lagosBubble).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Benue: 1 member' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Benue: 0 churches, 1 member' }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Kano/i })).not.toBeInTheDocument();
 
-    // Clicking/tapping a bubble shows tooltip
-    await user.click(lagosBubble);
-    expect(screen.getByRole('status')).toHaveTextContent('Lagos: 8 members');
+    // Hovering a bubble shows the fly-out pointer with NKST churches and total members
+    await user.hover(lagosBubble);
+    const flyout = screen.getByRole('status');
+    expect(flyout).toHaveTextContent('Lagos');
+    expect(flyout).toHaveTextContent('NKST Churches');
+    expect(flyout).toHaveTextContent('2');
+    expect(flyout).toHaveTextContent('Total Members');
+    expect(flyout).toHaveTextContent('8');
 
     // Church list rows
     expect(screen.getByText('NKST Church Ikorodu')).toBeInTheDocument();

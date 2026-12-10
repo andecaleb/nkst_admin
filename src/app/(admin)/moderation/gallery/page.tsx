@@ -64,7 +64,30 @@ type GalleryTab =
   | 'blocked'
   | 'reported'
   | 'queue'
+  | 'member_photos'
   | 'superadmin_reports';
+
+interface AdminMemberPhotoRecord extends PhotoRecord {
+  album?: { id: string; title: string; albumType?: string; status?: string } | null;
+  uploaderProfile?: {
+    id: string;
+    fullName: string;
+    photoUrl?: string | null;
+    verificationState: string;
+    isBlocked: boolean;
+    isSuspended: boolean;
+  } | null;
+  isFlagged?: boolean;
+  openReportsCount?: number;
+  reports?: Array<{
+    id: string;
+    reason: string;
+    detail?: string | null;
+    status: string;
+    createdAt: string;
+    reporterName: string;
+  }>;
+}
 
 interface AlbumDetailResponse extends MediaAlbumSummary {
   photos: PhotoRecord[];
@@ -116,6 +139,11 @@ export default function MediaGalleryPage() {
   // Review queue state
   const [queuePhotos, setQueuePhotos] = useState<PhotoRecord[]>([]);
   const [loadingQueue, setLoadingQueue] = useState(false);
+
+  // Member Photos oversight state (Church Admin & Superadmin)
+  const [memberPhotos, setMemberPhotos] = useState<AdminMemberPhotoRecord[]>([]);
+  const [memberPhotoView, setMemberPhotoView] = useState<'all' | 'reported' | 'flagged'>('all');
+  const [loadingMemberPhotos, setLoadingMemberPhotos] = useState(false);
 
   // Superadmin reports state
   const [reports, setReports] = useState<MediaReportRecord[]>([]);
@@ -184,11 +212,13 @@ export default function MediaGalleryPage() {
   });
   const [submittingReport, setSubmittingReport] = useState(false);
 
-  // Reject / Status reason modal
+  // Reject / Status / Flag / Block reason modal
   const [rejectTarget, setRejectTarget] = useState<
     | { mode: 'single'; photoId: string }
     | { mode: 'bulk'; photoIds: string[] }
     | { mode: 'album_status'; albumId: string; status: AlbumStatus }
+    | { mode: 'flag_photo'; photoId: string }
+    | { mode: 'block_user'; memberId: string; fullName: string }
     | null
   >(null);
 
@@ -231,7 +261,11 @@ export default function MediaGalleryPage() {
     try {
       const res = await api.get<MediaAlbumSummary[]>('/gallery/admin/albums', {
         view:
-          activeTab === 'queue' || activeTab === 'superadmin_reports' ? 'all' : activeTab,
+          activeTab === 'queue' ||
+          activeTab === 'superadmin_reports' ||
+          activeTab === 'member_photos'
+            ? 'all'
+            : activeTab,
         churchId: effectiveChurchId || undefined,
         search: search.trim() || undefined,
         status: statusFilter || undefined,
@@ -306,6 +340,26 @@ export default function MediaGalleryPage() {
     }
   }, [isHqAdmin, reportStatusFilter, effectiveChurchId, reportPage, toast]);
 
+  const loadMemberPhotos = useCallback(async () => {
+    setLoadingMemberPhotos(true);
+    try {
+      const res = await api.get<AdminMemberPhotoRecord[]>('/gallery/admin/member-photos', {
+        churchId: effectiveChurchId || undefined,
+        view: memberPhotoView,
+        search: search.trim() || undefined,
+      });
+      setMemberPhotos(Array.isArray(res.data) ? res.data : []);
+    } catch (err) {
+      toast({
+        variant: 'error',
+        title: 'Could not load member photos',
+        description: err instanceof ApiError ? err.message : undefined,
+      });
+    } finally {
+      setLoadingMemberPhotos(false);
+    }
+  }, [effectiveChurchId, memberPhotoView, search, toast]);
+
   const loadAlbumDetail = useCallback(
     async (albumId: string) => {
       setLoadingDetail(true);
@@ -329,16 +383,19 @@ export default function MediaGalleryPage() {
   useEffect(() => {
     if (activeTab === 'queue') {
       loadQueue();
+    } else if (activeTab === 'member_photos') {
+      loadMemberPhotos();
     } else if (activeTab === 'superadmin_reports') {
       loadReports();
     } else {
       loadAlbums();
     }
-  }, [activeTab, loadAlbums, loadQueue, loadReports]);
+  }, [activeTab, loadAlbums, loadQueue, loadMemberPhotos, loadReports]);
 
   const refreshCurrentView = async () => {
     api.invalidateCache();
     if (activeTab === 'queue') await loadQueue();
+    else if (activeTab === 'member_photos') await loadMemberPhotos();
     else if (activeTab === 'superadmin_reports') await loadReports();
     else await loadAlbums();
     if (selectedAlbum) await loadAlbumDetail(selectedAlbum.id);
@@ -694,6 +751,19 @@ export default function MediaGalleryPage() {
           reason,
         });
         toast({ variant: 'warning', title: `Album status set to ${rejectTarget.status}` });
+      } else if (rejectTarget.mode === 'flag_photo') {
+        await api.patch(`/gallery/admin/photos/${rejectTarget.photoId}/flag`, {
+          reason,
+        });
+        toast({ variant: 'warning', title: 'Member photo flagged & hidden' });
+      } else if (rejectTarget.mode === 'block_user') {
+        await api.post(`/gallery/admin/members/${rejectTarget.memberId}/block`, {
+          reason,
+        });
+        toast({
+          variant: 'warning',
+          title: `${rejectTarget.fullName} blocked from platform`,
+        });
       }
       setRejectTarget(null);
       await refreshCurrentView();
@@ -701,6 +771,21 @@ export default function MediaGalleryPage() {
       toast({
         variant: 'error',
         title: 'Action failed',
+        description: err instanceof ApiError ? err.message : undefined,
+      });
+    }
+  };
+
+  const handleDeleteMemberPhoto = async (photoId: string) => {
+    if (!confirm('Delete this member photo permanently?')) return;
+    try {
+      await api.delete(`/gallery/photos/${photoId}`);
+      toast({ variant: 'success', title: 'Member photo deleted' });
+      await refreshCurrentView();
+    } catch (err) {
+      toast({
+        variant: 'error',
+        title: 'Could not delete photo',
         description: err instanceof ApiError ? err.message : undefined,
       });
     }
@@ -856,6 +941,7 @@ export default function MediaGalleryPage() {
             { key: 'blocked', label: 'Blocked' },
             { key: 'reported', label: 'Reported' },
             { key: 'queue', label: 'Review Queue' },
+            { key: 'member_photos', label: 'Member Photos' },
             ...(isHqAdmin
               ? [{ key: 'superadmin_reports', label: 'Superadmin Reports' }]
               : []),
@@ -880,7 +966,9 @@ export default function MediaGalleryPage() {
       </div>
 
       {/* TAB: ALBUMS DATATABLE */}
-      {activeTab !== 'queue' && activeTab !== 'superadmin_reports' && (
+      {activeTab !== 'queue' &&
+        activeTab !== 'superadmin_reports' &&
+        activeTab !== 'member_photos' && (
         <div className="space-y-5">
           <Card className="p-4">
             <div className="grid gap-3 md:grid-cols-6">
@@ -1515,6 +1603,159 @@ export default function MediaGalleryPage() {
         </Card>
       )}
 
+      {/* TAB: MEMBER PHOTOS OVERSIGHT */}
+      {activeTab === 'member_photos' && (
+        <div className="space-y-4">
+          <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <Images className="h-4 w-4 text-[#0a542d]" />
+              <span className="text-xs font-semibold text-[#16241b]">
+                Member Profile Photos ({memberPhotos.length})
+              </span>
+              <span className="text-xs text-[#647369]">
+                — Flag, delete violating images, or block abusive accounts
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                placeholder="Search member or church..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-48"
+              />
+              <Select
+                aria-label="Filter member photos"
+                value={memberPhotoView}
+                onChange={(e) =>
+                  setMemberPhotoView(e.target.value as 'all' | 'reported' | 'flagged')
+                }
+                className="w-44"
+              >
+                <option value="all">All Member Photos</option>
+                <option value="reported">Reported Only</option>
+                <option value="flagged">Flagged / Hidden</option>
+              </Select>
+            </div>
+          </Card>
+
+          <Card className="p-5">
+            {loadingMemberPhotos ? (
+              <LoadingRows count={4} />
+            ) : memberPhotos.length === 0 ? (
+              <EmptyState
+                icon={<Images className="h-6 w-6" />}
+                title="No member photos found"
+                description="No member-uploaded photos match this filter."
+              />
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {memberPhotos.map((p, idx) => (
+                  <Card
+                    key={p.id}
+                    className={`overflow-hidden border ${
+                      (p.openReportsCount ?? 0) > 0 || p.isFlagged
+                        ? 'border-[#f3b5b0] bg-[#fffaf9]'
+                        : 'border-[#e4dfd3]'
+                    }`}
+                  >
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => {
+                        setLightboxItems(memberPhotos);
+                        setLightboxIndex(idx);
+                        setLightboxOpen(true);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          setLightboxItems(memberPhotos);
+                          setLightboxIndex(idx);
+                          setLightboxOpen(true);
+                        }
+                      }}
+                      className="relative aspect-[4/3] cursor-pointer overflow-hidden bg-[#101814]"
+                    >
+                      <AuthorizedMediaImage
+                        src={resolveMediaUrl(p.thumbnailUrl || p.fileUrl)}
+                        alt={p.caption || p.uploaderProfile?.fullName || 'Member photo'}
+                        className="h-full w-full object-contain"
+                      />
+                      <div className="absolute left-2 top-2 flex flex-wrap gap-1">
+                        {(p.openReportsCount ?? 0) > 0 && (
+                          <Badge tone="danger">
+                            {p.openReportsCount} Report(s)
+                          </Badge>
+                        )}
+                        {p.isFlagged && <Badge tone="danger">Flagged</Badge>}
+                        {p.uploaderProfile?.isBlocked && (
+                          <Badge tone="danger">Blocked User</Badge>
+                        )}
+                      </div>
+                    </div>
+                    <div className="space-y-2 p-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="text-sm font-semibold text-[#16241b]">
+                            {p.uploaderProfile?.fullName || 'Member'}
+                          </div>
+                          {p.church?.name && (
+                            <div className="text-xs text-[#647369]">{p.church.name}</div>
+                          )}
+                        </div>
+                        <Badge tone={statusTone(p.status)}>{p.status}</Badge>
+                      </div>
+                      {p.reports && p.reports.length > 0 && (
+                        <div className="rounded-lg bg-[#fff2f1] p-2 text-xs text-[#9c261d]">
+                          <div className="font-semibold">Latest Report:</div>
+                          <div>{p.reports[0].detail || p.reports[0].reason}</div>
+                          <div className="mt-0.5 text-[11px] opacity-80">
+                            By {p.reports[0].reporterName} • {formatDate(p.reports[0].createdAt)}
+                          </div>
+                        </div>
+                      )}
+                      {p.rejectionReason && (
+                        <div className="text-xs text-[#9c261d]">{p.rejectionReason}</div>
+                      )}
+                      <div className="flex flex-wrap justify-end gap-2 pt-1">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setRejectTarget({ mode: 'flag_photo', photoId: p.id })}
+                        >
+                          <Flag className="h-3.5 w-3.5" /> Flag
+                        </Button>
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          onClick={() => handleDeleteMemberPhoto(p.id)}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" /> Delete
+                        </Button>
+                        {p.uploaderProfile && !p.uploaderProfile.isBlocked && (
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            onClick={() =>
+                              setRejectTarget({
+                                mode: 'block_user',
+                                memberId: p.uploaderProfile!.id,
+                                fullName: p.uploaderProfile!.fullName,
+                              })
+                            }
+                          >
+                            <ShieldOff className="h-3.5 w-3.5" /> Block User
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  </Card>
+                ))}
+              </div>
+            )}
+          </Card>
+        </div>
+      )}
+
       {/* TAB: SUPERADMIN REPORTS */}
       {activeTab === 'superadmin_reports' && isHqAdmin && (
         <div className="space-y-4">
@@ -1743,8 +1984,25 @@ export default function MediaGalleryPage() {
             <input
               type="file"
               multiple
-              accept="image/jpeg,image/png,image/webp,image/avif"
-              onChange={(e) => setUploadFiles(Array.from(e.target.files || []))}
+              accept=".jpg,.jpeg,.png,image/jpeg,image/png"
+              onChange={(e) => {
+                const picked = Array.from(e.target.files || []);
+                const allowed = picked.filter((f) => {
+                  const typeOk = ['image/jpeg', 'image/jpg', 'image/png'].includes(
+                    f.type.toLowerCase(),
+                  );
+                  const extOk = /\.(jpe?g|png)$/i.test(f.name);
+                  return (typeOk || f.type === '') && extOk;
+                });
+                if (allowed.length < picked.length) {
+                  toast({
+                    variant: 'warning',
+                    title: 'Unsupported formats filtered out',
+                    description: 'Only JPEG, JPG, and PNG images are allowed.',
+                  });
+                }
+                setUploadFiles(allowed);
+              }}
               className="mt-1 block w-full text-xs text-[#16241b] file:mr-3 file:rounded-lg file:border-0 file:bg-[#eaf6ee] file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-[#0a542d]"
             />
             {uploadFiles.length > 0 && (
@@ -1951,7 +2209,11 @@ export default function MediaGalleryPage() {
             ? `Set Album to ${rejectTarget.status}`
             : rejectTarget?.mode === 'bulk'
               ? `Reject ${rejectTarget.photoIds.length} Media Item(s)`
-              : 'Reject Media Item'
+              : rejectTarget?.mode === 'flag_photo'
+                ? 'Flag & Hide Member Photo'
+                : rejectTarget?.mode === 'block_user'
+                  ? `Block ${rejectTarget.fullName} from Platform`
+                  : 'Reject Media Item'
         }
         confirmLabel="Confirm"
         confirmVariant="danger"

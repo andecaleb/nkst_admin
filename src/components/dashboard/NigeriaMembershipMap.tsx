@@ -127,33 +127,48 @@ export function computeBubbleRadius(count: number, maxCount: number): number {
 
 export function NigeriaMembershipMap({
   data,
+  churchesByState = [],
 }: {
   data: StateMemberCount[];
+  churchesByState?: StateMemberCount[];
 }) {
-  const [activeState, setActiveState] = useState<{ name: string; count: number } | null>(null);
+  const [activeState, setActiveState] = useState<{
+    name: string;
+    count: number;
+    churchCount: number;
+    cx: number;
+    cy: number;
+  } | null>(null);
 
   const stateTotals = useMemo(() => aggregateMembersByState(data), [data]);
+  const churchTotals = useMemo(
+    () => aggregateMembersByState(churchesByState),
+    [churchesByState],
+  );
 
   const activeEntries = useMemo(() => {
     const entries: Array<{
       meta: StateMeta;
       count: number;
+      churchCount: number;
       cx: number;
       cy: number;
     }> = [];
     for (const meta of NIGERIA_STATE_GEO) {
       const count = stateTotals.get(meta.name) ?? 0;
-      if (count > 0) {
+      const churchCount = churchTotals.get(meta.name) ?? 0;
+      if (count > 0 || churchCount > 0) {
         entries.push({
           meta,
           count,
+          churchCount,
           cx: meta.center[0],
           cy: meta.center[1],
         });
       }
     }
     return entries.sort((a, b) => a.count - b.count);
-  }, [stateTotals]);
+  }, [stateTotals, churchTotals]);
 
   const maxCount = useMemo(
     () => activeEntries.reduce((max, item) => Math.max(max, item.count), 0),
@@ -194,17 +209,44 @@ export function NigeriaMembershipMap({
 
   return (
     <div className="relative flex flex-col justify-between rounded-xl bg-transparent p-2 min-h-[290px]">
-      {activeState && (
-        <div
-          role="status"
-          className="pointer-events-none absolute left-3 top-3 z-10 rounded-lg border border-[#dad3c4] bg-white px-2.5 py-1.5 text-xs shadow-sm"
-        >
-          <span className="font-semibold text-[#16241b]">{activeState.name}:</span>{' '}
-          <span className="font-mono font-bold text-[#0a542d]">
-            {activeState.count} {activeState.count === 1 ? 'member' : 'members'}
-          </span>
-        </div>
-      )}
+      {activeState && (() => {
+        const placeBelow = activeState.cy < 140;
+        const leftPct = Math.min(84, Math.max(16, (activeState.cx / 744) * 100));
+        const topPct = (activeState.cy / 600) * 100;
+        return (
+          <div
+            role="status"
+            style={{ left: `${leftPct}%`, top: `${topPct}%` }}
+            className={`pointer-events-none absolute z-20 w-44 -translate-x-1/2 rounded-xl border border-[#dad3c4] bg-white px-3 py-2 text-xs shadow-lg ${
+              placeBelow ? 'translate-y-4' : '-translate-y-[calc(100%+14px)]'
+            }`}
+          >
+            {/* Fly-out pointer arrow */}
+            <span
+              className={`absolute left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 border-[#dad3c4] bg-white ${
+                placeBelow
+                  ? '-top-1.5 border-l border-t'
+                  : '-bottom-1.5 border-b border-r'
+              }`}
+            />
+            <p className="font-semibold text-[#16241b]">{activeState.name}</p>
+            <div className="mt-1 space-y-0.5 text-[11px]">
+              <p className="flex items-center justify-between gap-2 text-[#56635a]">
+                <span>NKST Churches</span>
+                <span className="font-mono font-bold text-[#16241b]">
+                  {activeState.churchCount}
+                </span>
+              </p>
+              <p className="flex items-center justify-between gap-2 text-[#56635a]">
+                <span>Total Members</span>
+                <span className="font-mono font-bold text-[#0a542d]">
+                  {activeState.count}
+                </span>
+              </p>
+            </div>
+          </div>
+        );
+      })()}
 
       <svg
         viewBox={nigeriaMap.viewBox}
@@ -232,25 +274,26 @@ export function NigeriaMembershipMap({
 
         {/* Proportional Dark-Green Bubbles for States with Members */}
         <g>
-          {activeEntries.map(({ meta, count, cx, cy }) => {
-            const r = computeBubbleRadius(count, maxCount);
+          {activeEntries.map(({ meta, count, churchCount, cx, cy }) => {
+            const r = computeBubbleRadius(Math.max(count, 1), Math.max(maxCount, 1));
             const [dx, dy, anchor] = meta.labelOffset ?? [r + 8, 5, 'start'];
             const labelX = meta.labelOffset ? cx + dx : cx + r + 8;
             const labelY = meta.labelOffset ? cy + dy : cy + 5;
             const isHovered = activeState?.name === meta.name;
+            const payload = { name: meta.name, count, churchCount, cx, cy };
 
             return (
               <g
                 key={meta.id}
                 tabIndex={0}
                 role="button"
-                aria-label={`${meta.name}: ${count} ${count === 1 ? 'member' : 'members'}`}
+                aria-label={`${meta.name}: ${churchCount} ${churchCount === 1 ? 'church' : 'churches'}, ${count} ${count === 1 ? 'member' : 'members'}`}
                 className="cursor-pointer outline-none"
-                onMouseEnter={() => setActiveState({ name: meta.name, count })}
+                onMouseEnter={() => setActiveState(payload)}
                 onMouseLeave={() => setActiveState(null)}
-                onFocus={() => setActiveState({ name: meta.name, count })}
+                onFocus={() => setActiveState(payload)}
                 onBlur={() => setActiveState(null)}
-                onClick={() => setActiveState({ name: meta.name, count })}
+                onClick={() => setActiveState(payload)}
               >
                 <circle
                   cx={cx}
