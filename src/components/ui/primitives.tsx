@@ -2,6 +2,10 @@
 
 import React, { useState } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown, Loader2, X } from 'lucide-react';
+import {
+  ModuleIllustration,
+  resolveModuleGuide,
+} from '@/components/ui/ModuleIllustrations';
 
 // ============================================================================
 // Badges (Sanctuary Forest Green, Sunrise Gold, Sky Slate, Warm Crimson)
@@ -278,19 +282,65 @@ export function PageHeader({
   actions?: React.ReactNode;
   badge?: React.ReactNode;
 }) {
+  const [moreOpen, setMoreOpen] = useState(false);
+  const guide = resolveModuleGuide(title, description);
+
   return (
-    <div className="mb-6 flex flex-col gap-4 border-b border-[#e4dfd3] pb-5 sm:flex-row sm:items-end sm:justify-between">
-      <div>
-        <div className="flex items-center gap-2.5">
-          <h1 className="text-2xl font-bold tracking-tight text-[#063b20]">{title}</h1>
-          {badge}
+    <>
+      <div className="mb-6 flex flex-col gap-4 border-b border-[#e4dfd3] pb-5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-start gap-3.5">
+          <ModuleIllustration visual={guide.visual} size="md" />
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-2xl font-bold tracking-tight text-[#063b20]">{title}</h1>
+              {badge}
+            </div>
+            {description && (
+              <p className="mt-1 max-w-2xl text-sm text-[#56635a]">
+                {description}
+                <button
+                  type="button"
+                  onClick={() => setMoreOpen(true)}
+                  className="ml-1.5 inline-flex items-center font-semibold text-[#0a542d] hover:underline cursor-pointer"
+                >
+                  ...more
+                </button>
+              </p>
+            )}
+          </div>
         </div>
-        {description && (
-          <p className="mt-1 text-sm text-[#56635a] max-w-2xl">{description}</p>
-        )}
+        {actions && <div className="flex flex-wrap items-center gap-2.5">{actions}</div>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2.5">{actions}</div>}
-    </div>
+
+      <Modal open={moreOpen} onClose={() => setMoreOpen(false)} title={title}>
+        <div className="space-y-4">
+          <div className="flex items-start gap-4 rounded-xl border border-[#e4dfd3] bg-[#faf7f0] p-4">
+            <ModuleIllustration visual={guide.visual} size="lg" />
+            <p className="text-sm leading-relaxed text-[#2f3d34]">{guide.summary}</p>
+          </div>
+          {guide.highlights.length > 0 && (
+            <div>
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#56635a]">
+                What you can do here
+              </p>
+              <ul className="space-y-1.5 text-xs text-[#16241b]">
+                {guide.highlights.map((item) => (
+                  <li key={item} className="flex items-start gap-2">
+                    <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-[#0a542d]" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <div className="flex justify-end pt-1">
+            <Button variant="secondary" size="sm" onClick={() => setMoreOpen(false)}>
+              Close
+            </Button>
+          </div>
+        </div>
+      </Modal>
+    </>
   );
 }
 
@@ -307,7 +357,7 @@ export function EmptyState({
 }) {
   return (
     <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#d4ccb9] bg-white px-6 py-14 text-center">
-      <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#fef6e6] text-[#d48a1f]">
+      <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-[#e4dfd3] bg-gradient-to-br from-[#eaf6ee] via-[#fef8ea] to-[#f4efe4] text-[#0a542d] shadow-xs">
         {icon}
       </div>
       <h3 className="text-sm font-semibold text-[#16241b]">{title}</h3>

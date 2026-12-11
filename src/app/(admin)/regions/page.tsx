@@ -149,7 +149,7 @@ export default function RegionsAndAssignmentsPage() {
 
   if (!isPlatformAdmin) {
     return (
-      <Card>
+      <Card className="p-5">
         <EmptyState
           icon={<Network className="h-6 w-6" />}
           title="Superadmin access required"
@@ -174,17 +174,17 @@ export default function RegionsAndAssignmentsPage() {
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* Regions CRUD */}
-        <Card>
-          <h3 className="mb-3 flex items-center gap-2 text-base font-bold text-[#16241b]">
+        <Card className="p-5 space-y-4">
+          <h3 className="flex items-center gap-2 text-base font-bold text-[#16241b]">
             <Network className="h-4 w-4 text-[#0a542d]" />
             Denomination Hierarchy ({regions.length})
           </h3>
 
           <form
             onSubmit={handleCreateRegion}
-            className="mb-4 space-y-3 rounded-xl border border-[#e5dfd2] bg-[#faf8f3] p-4"
+            className="space-y-3 rounded-xl border border-[#e4dfd3] bg-[#faf7f0] p-4"
           >
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <FieldLabel required>Name</FieldLabel>
                 <Input
@@ -203,7 +203,7 @@ export default function RegionsAndAssignmentsPage() {
                 />
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <FieldLabel>Parent Level</FieldLabel>
                 <Select
@@ -262,10 +262,10 @@ export default function RegionsAndAssignmentsPage() {
         </Card>
 
         {/* Church Region & Multi-Church Subadmin Assignments */}
-        <Card>
-          <h3 className="mb-3 flex items-center gap-2 text-base font-bold text-[#16241b]">
+        <Card className="p-5 space-y-4">
+          <h3 className="flex items-center gap-2 text-base font-bold text-[#16241b]">
             <UserPlus className="h-4 w-4 text-[#0a542d]" />
-            Church Region & Subadmin Assignments
+            Church Region &amp; Subadmin Assignments
           </h3>
 
           <div className="space-y-4">
@@ -283,9 +283,9 @@ export default function RegionsAndAssignmentsPage() {
               </Select>
             </div>
 
-            <div className="rounded-xl border border-[#e5dfd2] bg-[#faf8f3] p-3">
+            <div className="rounded-xl border border-[#e4dfd3] bg-[#faf7f0] p-4 space-y-2">
               <FieldLabel>Assign Church to Region</FieldLabel>
-              <div className="flex gap-2">
+              <div className="flex flex-col gap-2 sm:flex-row">
                 <Select
                   value={churchRegionLink}
                   onChange={(e) => setChurchRegionLink(e.target.value)}
@@ -305,10 +305,10 @@ export default function RegionsAndAssignmentsPage() {
 
             <form
               onSubmit={handleAddSubadminAssignment}
-              className="rounded-xl border border-[#e5dfd2] bg-white p-3"
+              className="rounded-xl border border-[#e4dfd3] bg-white p-4 space-y-2"
             >
               <FieldLabel>Assign Subadmin (Supports Multiple Churches)</FieldLabel>
-              <div className="flex gap-2">
+              <div className="flex flex-col gap-2 sm:flex-row">
                 <Select
                   value={assigneeId}
                   onChange={(e) => setAssigneeId(e.target.value)}
