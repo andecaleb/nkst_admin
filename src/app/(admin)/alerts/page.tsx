@@ -11,6 +11,7 @@ import {
   Users,
   Eye,
   Palette,
+  AlertTriangle,
 } from 'lucide-react';
 import { api, ApiError } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
@@ -399,6 +400,68 @@ export default function AlertsAdminPage() {
           </div>
         }
       />
+
+      {/* Sanctuary Backdrop Hero & Alert KPI Strip */}
+      <div className="relative mb-5 overflow-hidden rounded-2xl border border-[#dad3c4] bg-[#0a2e1a] text-white shadow-sm">
+        <div
+          className="absolute inset-0 bg-cover bg-center opacity-25"
+          style={{ backgroundImage: "url('/images/nkst-hero.jpg')" }}
+        />
+        <div className="relative z-10 grid grid-cols-1 gap-4 bg-gradient-to-r from-[#0a2e1a]/90 via-[#0a542d]/80 to-[#1e3a8a]/75 p-5 md:grid-cols-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/15">
+              <BellRing className="h-5 w-5 text-[#f6d365]" />
+            </div>
+            <div>
+              <div className="text-[11px] uppercase tracking-wider text-white/75">
+                Active Alerts
+              </div>
+              <div className="text-xl font-extrabold">
+                {alerts.filter((a) => a.status === 'ACTIVE').length}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-red-500/25">
+              <AlertTriangle className="h-5 w-5 text-red-200" />
+            </div>
+            <div>
+              <div className="text-[11px] uppercase tracking-wider text-white/75">
+                Urgent / Security
+              </div>
+              <div className="text-xl font-extrabold">
+                {alerts.filter((a) => a.priority === 'URGENT').length}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-400/20">
+              <Clock className="h-5 w-5 text-amber-200" />
+            </div>
+            <div>
+              <div className="text-[11px] uppercase tracking-wider text-white/75">
+                Scheduled Queue
+              </div>
+              <div className="text-xl font-extrabold">
+                {alerts.filter((a) => a.status === 'SCHEDULED').length}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/15">
+              <Palette className="h-5 w-5 text-[#e8c15a]" />
+            </div>
+            <div>
+              <div className="text-[11px] uppercase tracking-wider text-white/75">
+                Alert Types
+              </div>
+              <div className="text-xl font-extrabold">
+                {alertTypes.filter((t) => t.isActive).length}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
 
       {/* Tabs */}
       <div className="mb-5 flex items-center gap-2 border-b border-[#e5dfd2] pb-2">

@@ -533,6 +533,71 @@ export default function ProjectsAdminPage() {
         }
       />
 
+      {/* Sanctuary Backdrop Hero & Projects KPI Strip */}
+      <div className="relative mb-5 overflow-hidden rounded-2xl border border-[#dad3c4] bg-[#0a2e1a] text-white shadow-sm">
+        <div
+          className="absolute inset-0 bg-cover bg-center opacity-25"
+          style={{ backgroundImage: "url('/images/nkst-hero.jpg')" }}
+        />
+        <div className="relative z-10 grid grid-cols-1 gap-4 bg-gradient-to-r from-[#0a2e1a]/92 via-[#0a542d]/82 to-[#1e40af]/78 p-5 md:grid-cols-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/15">
+              <FolderKanban className="h-5 w-5 text-[#f6d365]" />
+            </div>
+            <div>
+              <div className="text-[11px] uppercase tracking-wider text-white/75">
+                Total Projects
+              </div>
+              <div className="text-xl font-extrabold">{projects.length}</div>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-400/20">
+              <CheckCircle2 className="h-5 w-5 text-amber-200" />
+            </div>
+            <div>
+              <div className="text-[11px] uppercase tracking-wider text-white/75">
+                Pending Review
+              </div>
+              <div className="text-xl font-extrabold">
+                {isPlatformAdmin
+                  ? reviewQueue.length
+                  : projects.filter((p) => p.status === 'PENDING_REVIEW').length}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-400/20">
+              <Globe className="h-5 w-5 text-emerald-200" />
+            </div>
+            <div>
+              <div className="text-[11px] uppercase tracking-wider text-white/75">
+                Approved Global
+              </div>
+              <div className="text-xl font-extrabold">
+                {projects.filter((p) => p.status === 'APPROVED_GLOBAL').length}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/15">
+              <Coins className="h-5 w-5 text-[#f6d365]" />
+            </div>
+            <div>
+              <div className="text-[11px] uppercase tracking-wider text-white/75">
+                Funds Recorded
+              </div>
+              <div className="text-lg font-extrabold">
+                {formatMoney(
+                  projects[0]?.currency || 'NGN',
+                  projects.reduce((s, p) => s + Number(p.amountRaised || 0), 0),
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
       {/* Tabs */}
       <div className="mb-5 flex items-center gap-2 border-b border-[#e5dfd2] pb-2">
         {isPlatformAdmin && (
