@@ -33,6 +33,9 @@ import {
   Tags,
   UserCog,
   Activity,
+  BellRing,
+  FolderKanban,
+  Network,
 } from 'lucide-react';
 import { useAuth, type AuthContextValue } from '@/lib/auth-context';
 import { api } from '@/lib/api-client';
@@ -180,12 +183,30 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: KeyRound,
         visible: (a) => a.can('branch.super_admin'),
       },
+      {
+        label: 'Regions & Assignments',
+        href: '/regions',
+        icon: Network,
+        visible: (a) => a.isHqAdmin,
+      },
     ],
   },
   {
     title: 'Operations',
     collapsible: true,
     items: [
+      {
+        label: 'Alerts & Notices',
+        href: '/alerts',
+        icon: BellRing,
+        visible: (a) => a.isHqAdmin || a.isChurchAdmin,
+      },
+      {
+        label: 'Projects',
+        href: '/projects',
+        icon: FolderKanban,
+        visible: (a) => a.isHqAdmin || a.isChurchAdmin,
+      },
       {
         label: 'Jobs & Vacancies',
         href: '/jobs',

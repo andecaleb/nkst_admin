@@ -266,6 +266,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const administeredChurchIds = useMemo(() => {
     const ids = new Set<string>();
+    (member?.administeredChurchIds ?? []).forEach((cid) => {
+      if (cid) ids.add(cid);
+    });
     roleAssignments.forEach((a) => {
       if (a.role?.name === 'CHURCH_ADMIN' && a.churchId) {
         ids.add(a.churchId);
@@ -278,7 +281,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       ids.add(member.churchId);
     }
     return Array.from(ids);
-  }, [roleAssignments, roles, branchId, permissions.length, member?.churchId]);
+  }, [member?.administeredChurchIds, roleAssignments, roles, branchId, permissions.length, member?.churchId]);
 
   const scopedChurchId = useMemo(() => {
     if (isHqAdmin) return undefined;

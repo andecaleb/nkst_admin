@@ -41,6 +41,9 @@ export function statusTone(status?: string | null): BadgeTone {
     case 'VERIFIED':
     case 'approved':
     case 'APPROVED':
+    case 'APPROVED_GLOBAL':
+    case 'LOCAL':
+    case 'COMPLETED':
     case 'active':
     case 'ACTIVE':
     case 'RESOLVED':
@@ -58,6 +61,9 @@ export function statusTone(status?: string | null): BadgeTone {
     case 'OPEN':
     case 'pending_approval':
     case 'pending':
+    case 'SCHEDULED':
+    case 'ONGOING':
+    case 'PLANNED':
     case 'submitted':
     case 'ready_for_review':
     case 'needs_correction':
@@ -71,6 +77,8 @@ export function statusTone(status?: string | null): BadgeTone {
       return 'amber';
     case 'rejected':
     case 'REJECTED':
+    case 'UNPUBLISHED':
+    case 'URGENT':
     case 'BLOCKED':
     case 'EXPIRED':
     case 'suspended':

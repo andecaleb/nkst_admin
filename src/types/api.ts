@@ -313,6 +313,8 @@ export interface MemberProfile {
   verificationBadge: string;
   profileVisibility: ProfileVisibility;
   isPlatformAdmin?: boolean;
+  administeredChurchIds?: string[];
+  regionId?: string | null;
   churchPosition?: string | null;
   roles?: string[];
   suspensionReason?: string | null;
@@ -928,4 +930,206 @@ export interface JobListingRecord {
   updatedAt: string;
   requiredSkills: Array<{ id: string; name: string; category: SkillCategory }>;
   applicationMethods?: JobApplicationMethodRecord[];
+}
+
+// ============================================================================
+// Regions, Alerts & Projects Modules
+// ============================================================================
+
+export type AlertScope = 'GLOBAL' | 'REGION' | 'CHURCH';
+export type AlertPriority = 'LOW' | 'NORMAL' | 'URGENT';
+export type AlertStatus = 'DRAFT' | 'SCHEDULED' | 'ACTIVE' | 'EXPIRED' | 'ARCHIVED';
+
+export type ProjectStatus =
+  | 'DRAFT'
+  | 'LOCAL'
+  | 'PENDING_REVIEW'
+  | 'APPROVED_GLOBAL'
+  | 'REJECTED'
+  | 'UNPUBLISHED';
+
+export type ProjectProgressStatus = 'PLANNED' | 'ONGOING' | 'COMPLETED' | 'ON_HOLD';
+export type ProjectMediaType = 'IMAGE' | 'VIDEO';
+export type ProjectDocumentVisibility = 'ADMINS_ONLY' | 'CHURCH' | 'PUBLIC';
+
+export interface RegionRecord {
+  id: string;
+  name: string;
+  code?: string | null;
+  levelLabel: string;
+  parentId?: string | null;
+  isActive: boolean;
+  parent?: { id: string; name: string; levelLabel: string } | null;
+  _count?: { churches: number; children: number };
+}
+
+export interface AdminAssignmentRecord {
+  id: string;
+  userId: string;
+  churchId: string;
+  createdAt: string;
+  user?: MemberCard | null;
+}
+
+export interface AlertTypeRecord {
+  id: string;
+  key: string;
+  label: string;
+  colorPrimary: string;
+  colorAccent: string;
+  illustrationAsset: string;
+  defaultPriority: AlertPriority;
+  supportsCountdown: boolean;
+  isActive: boolean;
+  sortOrder: number;
+}
+
+export interface AlertRecord {
+  id: string;
+  typeKey: string;
+  alertType?: AlertTypeRecord | null;
+  title: string;
+  body: string;
+  imageUrl?: string | null;
+  scope: AlertScope;
+  targetRegionIds: string[];
+  targetChurchIds: string[];
+  locationTag?: string | null;
+  priority: AlertPriority;
+  eventStartsAt?: string | null;
+  startsShowingAt: string;
+  expiresAt: string;
+  ctaLabel?: string | null;
+  ctaAction?: string | null;
+  linkedProjectId?: string | null;
+  linkedProject?: { id: string; title: string; status: ProjectStatus } | null;
+  status: AlertStatus;
+  createdBy?: MemberCard | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProjectContributionRecord {
+  id: string;
+  projectId: string;
+  amount: number;
+  date: string;
+  donorName?: string | null;
+  donorConsent: boolean;
+  method: string;
+  note?: string | null;
+  createdAt: string;
+}
+
+export interface ProjectBudgetItemRecord {
+  id: string;
+  projectId: string;
+  label: string;
+  plannedAmount: number;
+  spentAmount: number;
+  sortOrder: number;
+}
+
+export interface ProjectMediaRecord {
+  id: string;
+  projectId: string;
+  type: ProjectMediaType;
+  url: string;
+  thumbnailUrl?: string | null;
+  caption?: string | null;
+  takenAt?: string | null;
+  sortOrder: number;
+  isCover: boolean;
+}
+
+export interface ProjectDocumentRecord {
+  id: string;
+  projectId: string;
+  title: string;
+  fileUrl: string;
+  fileType: string;
+  sizeBytes: number;
+  visibility: ProjectDocumentVisibility;
+  createdAt: string;
+}
+
+export interface ProjectUpdateRecord {
+  id: string;
+  projectId: string;
+  title: string;
+  body: string;
+  images: string[];
+  createdBy?: MemberCard | null;
+  createdAt: string;
+}
+
+export interface ProjectContactRecord {
+  id: string;
+  projectId: string;
+  userId: string;
+  roleLabel: string;
+  showPhone: boolean;
+  showEmail: boolean;
+  phone?: string | null;
+  email?: string | null;
+  member?: MemberCard | null;
+}
+
+export interface ProjectStatusLogRecord {
+  id: string;
+  projectId: string;
+  fromStatus?: ProjectStatus | null;
+  toStatus: ProjectStatus;
+  reason?: string | null;
+  at: string;
+  actor?: MemberCard | null;
+}
+
+export interface ProjectRecord {
+  id: string;
+  churchId: string;
+  church?: ChurchSummary | null;
+  title: string;
+  summary: string;
+  description: string;
+  category: string;
+  locationText: string;
+  status: ProjectStatus;
+  progressStatus: ProjectProgressStatus;
+  startDate?: string | null;
+  targetEndDate?: string | null;
+  coverImageUrl?: string | null;
+  currency: string;
+  targetAmount: number;
+  amountRaised: number;
+  progressPercent: number;
+  reviewNote?: string | null;
+  submittedAt?: string | null;
+  reviewedAt?: string | null;
+  createdBy?: MemberCard | null;
+  reviewedBy?: MemberCard | null;
+  createdAt: string;
+  updatedAt: string;
+  _count?: {
+    media?: number;
+    documents?: number;
+    updates?: number;
+    contacts?: number;
+    contributions?: number;
+  };
+  completeness?: {
+    hasSummary: boolean;
+    hasDescription: boolean;
+    hasTargetAmount: boolean;
+    hasGallery: boolean;
+    hasDocuments: boolean;
+    hasContacts: boolean;
+  };
+  contributions?: ProjectContributionRecord[];
+  budgetItems?: ProjectBudgetItemRecord[];
+  media?: ProjectMediaRecord[];
+  documents?: ProjectDocumentRecord[];
+  updates?: ProjectUpdateRecord[];
+  contacts?: ProjectContactRecord[];
+  statusLogs?: ProjectStatusLogRecord[];
 }

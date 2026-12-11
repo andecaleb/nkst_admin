@@ -171,10 +171,11 @@ async function executeApiRequest<T>(
   options: RequestOptions = {},
 ): Promise<ApiResult<T>> {
   const { method = 'GET', body, params, skipAuth = false, _retried = false } = options;
+  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
   const headers: Record<string, string> = {
     Accept: 'application/json',
   };
-  if (body !== undefined) {
+  if (body !== undefined && !isFormData) {
     headers['Content-Type'] = 'application/json';
   }
   if (!skipAuth) {
@@ -189,7 +190,12 @@ async function executeApiRequest<T>(
     response = await fetch(buildUrl(path, params), {
       method,
       headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body:
+        body === undefined
+          ? undefined
+          : isFormData
+            ? body
+            : JSON.stringify(body),
       credentials: 'include',
     });
   } catch {
@@ -308,6 +314,8 @@ export const api = {
     }),
   post: <T>(path: string, body?: unknown, skipAuth = false) =>
     apiRequest<T>(path, { method: 'POST', body, skipAuth }),
+  postForm: <T>(path: string, formData: FormData) =>
+    apiRequest<T>(path, { method: 'POST', body: formData }),
   patch: <T>(path: string, body?: unknown) =>
     apiRequest<T>(path, { method: 'PATCH', body }),
   put: <T>(path: string, body?: unknown) =>
