@@ -189,12 +189,6 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: Network,
         visible: (a) => a.isHqAdmin,
       },
-    ],
-  },
-  {
-    title: 'Operations',
-    collapsible: true,
-    items: [
       {
         label: 'Alerts & Notices',
         href: '/alerts',
@@ -207,6 +201,12 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: FolderKanban,
         visible: (a) => a.isHqAdmin || a.isChurchAdmin,
       },
+    ],
+  },
+  {
+    title: 'Operations',
+    collapsible: true,
+    items: [
       {
         label: 'Jobs & Vacancies',
         href: '/jobs',
