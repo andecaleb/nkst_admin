@@ -567,9 +567,9 @@ export default function GroupsAdminPage() {
               <p className="py-6 text-center text-xs text-[#56635a]">No members yet.</p>
             ) : (
               <div className="space-y-2">
-                {groupMembers.map((gm) => (
+                {groupMembers.map((gm, idx) => (
                   <div
-                    key={gm.id}
+                    key={gm.id || `${gm.groupId || 'group'}-${gm.memberId || idx}`}
                     className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#e4dfd3] bg-[#faf7f0] px-3.5 py-2.5"
                   >
                     <div className="flex items-center gap-2">
