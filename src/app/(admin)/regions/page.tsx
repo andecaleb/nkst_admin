@@ -71,11 +71,22 @@ export default function RegionsAndAssignmentsPage() {
         api.get<RegionRecord[]>('/churches/regions', { includeInactive: true }, false, {
           cache: false,
         }),
-        api.get<ChurchRecord[]>('/churches', { limit: 200 }, true),
-        api.get<MemberProfile[]>('/members', { limit: 100 }, false, { cache: false }),
+        api.get<ChurchRecord[]>('/churches', { page: 1, limit: 100 }, true),
+        api.get<MemberProfile[]>('/members', { page: 1, limit: 100 }, false, { cache: false }),
       ]);
       const rList = Array.isArray(regRes.data) ? regRes.data : [];
-      const cList = Array.isArray(chRes.data) ? chRes.data : [];
+      let cList = Array.isArray(chRes.data) ? chRes.data : [];
+      const totalChurchPages = chRes.meta?.totalPages ?? 1;
+      if (totalChurchPages > 1) {
+        const extraPages = await Promise.all(
+          Array.from({ length: totalChurchPages - 1 }, (_, idx) =>
+            api.get<ChurchRecord[]>('/churches', { page: idx + 2, limit: 100 }, true),
+          ),
+        );
+        for (const pageRes of extraPages) {
+          if (Array.isArray(pageRes.data)) cList = [...cList, ...pageRes.data];
+        }
+      }
       const mList = Array.isArray(memRes.data) ? memRes.data : [];
       setRegions(rList);
       setChurches(cList);
